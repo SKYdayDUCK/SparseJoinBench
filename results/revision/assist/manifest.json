@@ -1,0 +1,75 @@
+{
+  "source": "639237cb378e67012128e2f4e6245f631e68d32d",
+  "system": "Windows 11 Pro 10.0.26300 x64",
+  "processor": "AMD Ryzen 9 7945HX",
+  "logical_processors": 32,
+  "quota": "未单独核验",
+  "background_load": "未采集主机负载，运行期间存在编辑与文件读取",
+  "sdk": "10.0.100-rc.1.25451.107",
+  "target": "net8.0",
+  "build": "dotnet build experiments/WorkerBudget -c Release",
+  "publish": "dotnet publish experiments/WorkerBudget -c Release -f net8.0 -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native -p:IntermediateOutputPath=obj/assist-native/ -p:OutputPath=bin/assist-native/ -o <publish>",
+  "batches": [
+    {
+      "folder": "native-nine",
+      "utc_start": "2026-12-29T19:32:14.570403+00:00",
+      "utc_end": "2026-12-29T19:35:07.124269+00:00",
+      "driver_affinity": "0x1ff",
+      "visible_cpus": [
+        9
+      ],
+      "runtime": [
+        "8.0.34"
+      ],
+      "sha256": {
+        "WorkerBudget": "b16722e68cff21212dce5bc88e957145d7d561592ef69178d3987b24535b7a17"
+      },
+      "scenario": "random",
+      "input_sha256": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034",
+      "processes": 256,
+      "samples": 131072,
+      "validation": "通过"
+    },
+    {
+      "folder": "native-host",
+      "utc_start": "2026-12-29T19:35:26.1195556Z",
+      "utc_end": "2026-12-29T19:38:07.1330937Z",
+      "driver_affinity": "0xffffffff",
+      "visible_cpus": [
+        32
+      ],
+      "runtime": [
+        "8.0.34"
+      ],
+      "sha256": {
+        "WorkerBudget": "b16722e68cff21212dce5bc88e957145d7d561592ef69178d3987b24535b7a17"
+      },
+      "scenario": "random",
+      "input_sha256": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034",
+      "processes": 256,
+      "samples": 131072,
+      "validation": "通过"
+    },
+    {
+      "folder": "jit-nine",
+      "utc_start": "2026-12-29T19:38:24.932587+00:00",
+      "utc_end": "2026-12-29T19:42:02.448336+00:00",
+      "driver_affinity": "0x1ff",
+      "visible_cpus": [
+        9
+      ],
+      "runtime": [
+        "8.0.20"
+      ],
+      "sha256": {
+        "WorkerBudget.dll": "7f746d666e7816452ede8b88f100b1a9f941e80ed86a385448058344a72d69da",
+        "SparseJoin.dll": "9a6f152412b92fbce0bb95f7609f2ad0b748686661d84c51e4d3416f483e9db0"
+      },
+      "scenario": "random",
+      "input_sha256": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034",
+      "processes": 256,
+      "samples": 131072,
+      "validation": "通过"
+    }
+  ]
+}
