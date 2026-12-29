@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>稀疏集合基准对比</title>
+<style>
+body{margin:auto;padding:24px 4%;max-width:940px;background:#f1f5f8;color:#173249;
+     font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0 0 10px}h1{font-size:26px}h2{font-size:19px}p,small{color:#496478}
+nav{display:flex;flex-wrap:wrap;gap:8px}a{color:#006658;text-decoration:underline}
+nav a{background:#dcefea;padding:4px 10px;border-radius:6px;text-decoration:none}
+section{background:white;padding:20px;border-radius:14px;margin:20px 0;scroll-margin:10px}
+section a{float:right;font-size:13px}
+h2,nav a{overflow-wrap:anywhere}
+.row{display:grid;grid-template-columns:105px 1fr 115px 115px 82px 115px;
+     gap:12px;align-items:center;padding:9px 0;border-top:1px solid #e5edf3;text-align:right}
+.row b,.row span{text-align:left}
+.bar,i{display:block;height:12px;background:#eef3f6;border-radius:4px}
+i{background:#138075}.base i{background:#4968ad}
+@media(max-width:860px){
+body{font-size:14px}section{padding:14px}.head{display:none}
+.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;text-align:left;overflow-wrap:anywhere}
+.row div:before{content:attr(data-label) " ";display:block;color:#496478;font-size:12px}
+}
+</style>
+<body id="top"><h1>稀疏集合基准对比</h1>
+<p>每组最长条代表该组最大的中位耗时，条越短耗时越少。倍速为 FlatSparse 中位耗时除以当前方法中位耗时。
+逻辑索引大小按 1 KiB = 1,024 字节换算。</p>
+<nav><a href="#g0">极小的 A 集合（tiny） · 交集筛选</a><a href="#g1">极小的 A 集合（tiny） · 交集读取</a><a href="#g2">随机分布（random） · 交集筛选</a><a href="#g3">随机分布（random） · 交集读取</a><a href="#g4">随机分布（random） · 单集合维护</a><a href="#g5">按 ID 升序排列（sorted） · 交集筛选</a><a href="#g6">按 ID 升序排列（sorted） · 交集读取</a><a href="#g7">按集合归属聚集（clustered） · 交集筛选</a><a href="#g8">按集合归属聚集（clustered） · 交集读取</a><a href="#g9">高密度集合（dense） · 交集筛选</a><a href="#g10">高密度集合（dense） · 交集读取</a><a href="#g11">B 与 C 重叠少（low_overlap） · 交集筛选</a><a href="#g12">B 与 C 重叠少（low_overlap） · 交集读取</a><a href="#g13">小范围 ID 空间（small） · 交集筛选</a><a href="#g14">小范围 ID 空间（small） · 交集读取</a><a href="#g15">稀疏 ID 集中分布（sparse_clustered） · 交集筛选</a><a href="#g16">稀疏 ID 集中分布（sparse_clustered） · 交集读取</a><a href="#g17">稀疏 ID 分散分布（sparse_scattered） · 交集筛选</a><a href="#g18">稀疏 ID 分散分布（sparse_scattered） · 交集读取</a></nav><section id="g0"><a href="#top">回到顶部 ↑</a><h2>极小的 A 集合（tiny） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 256 · B = 4,096 · C = 16,384 · 命中 0</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:1.3118%"></i></span><div data-label="中位数 μs">0.181</div><div data-label="P90 μs">0.182</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:1.9693%"></i></span><div data-label="中位数 μs">0.272</div><div data-label="P90 μs">0.273</div><div data-label="相对倍速">0.67×</div><div data-label="逻辑索引 KiB">6,972.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">13.822</div><div data-label="P90 μs">14.036</div><div data-label="相对倍速">0.01×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:23.8151%"></i></span><div data-label="中位数 μs">3.292</div><div data-label="P90 μs">3.313</div><div data-label="相对倍速">0.06×</div><div data-label="逻辑索引 KiB">7,282.88</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:9.7404%"></i></span><div data-label="中位数 μs">1.346</div><div data-label="P90 μs">1.347</div><div data-label="相对倍速">0.13×</div><div data-label="逻辑索引 KiB">7,284.38</div></div></section>
+<section id="g1"><a href="#top">回到顶部 ↑</a><h2>极小的 A 集合（tiny） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 256 · B = 4,096 · C = 16,384 · 命中 0</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:1.3046%"></i></span><div data-label="中位数 μs">0.182</div><div data-label="P90 μs">0.193</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:1.9486%"></i></span><div data-label="中位数 μs">0.272</div><div data-label="P90 μs">0.285</div><div data-label="相对倍速">0.67×</div><div data-label="逻辑索引 KiB">6,972.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">13.978</div><div data-label="P90 μs">14.695</div><div data-label="相对倍速">0.01×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:23.5864%"></i></span><div data-label="中位数 μs">3.297</div><div data-label="P90 μs">3.483</div><div data-label="相对倍速">0.06×</div><div data-label="逻辑索引 KiB">7,282.88</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:9.6619%"></i></span><div data-label="中位数 μs">1.351</div><div data-label="P90 μs">1.430</div><div data-label="相对倍速">0.14×</div><div data-label="逻辑索引 KiB">7,284.38</div></div></section>
+<section id="g2"><a href="#top">回到顶部 ↑</a><h2>随机分布（random） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:71.1960%"></i></span><div data-label="中位数 μs">852.814</div><div data-label="P90 μs">889.100</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">1,197.840</div><div data-label="P90 μs">1,248.760</div><div data-label="相对倍速">0.71×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:2.4973%"></i></span><div data-label="中位数 μs">29.913</div><div data-label="P90 μs">30.267</div><div data-label="相对倍速">28.51×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:6.2883%"></i></span><div data-label="中位数 μs">75.323</div><div data-label="P90 μs">79.201</div><div data-label="相对倍速">11.32×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:5.9392%"></i></span><div data-label="中位数 μs">71.142</div><div data-label="P90 μs">72.838</div><div data-label="相对倍速">11.99×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g3"><a href="#top">回到顶部 ↑</a><h2>随机分布（random） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:71.4782%"></i></span><div data-label="中位数 μs">966.786</div><div data-label="P90 μs">1,050.486</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">1,352.560</div><div data-label="P90 μs">1,599.820</div><div data-label="相对倍速">0.71×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:17.4188%"></i></span><div data-label="中位数 μs">235.600</div><div data-label="P90 μs">242.475</div><div data-label="相对倍速">4.10×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:30.9309%"></i></span><div data-label="中位数 μs">418.359</div><div data-label="P90 μs">462.353</div><div data-label="相对倍速">2.31×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:22.3054%"></i></span><div data-label="中位数 μs">301.694</div><div data-label="P90 μs">385.339</div><div data-label="相对倍速">3.20×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g4"><a href="#top">回到顶部 ↑</a><h2>随机分布（random） · 单集合维护</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · 每批替换 4,096 · 命中不适用</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:33.6020%"></i></span><div data-label="中位数 μs">24.288</div><div data-label="P90 μs">24.531</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">4,096.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:52.4539%"></i></span><div data-label="中位数 μs">37.914</div><div data-label="P90 μs">38.160</div><div data-label="相对倍速">0.64×</div><div data-label="逻辑索引 KiB">4,128.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:60.2490%"></i></span><div data-label="中位数 μs">43.549</div><div data-label="P90 μs">43.992</div><div data-label="相对倍速">0.56×</div><div data-label="逻辑索引 KiB">4,224.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:87.3330%"></i></span><div data-label="中位数 μs">63.125</div><div data-label="P90 μs">63.801</div><div data-label="相对倍速">0.38×</div><div data-label="逻辑索引 KiB">4,288.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">72.281</div><div data-label="P90 μs">73.446</div><div data-label="相对倍速">0.34×</div><div data-label="逻辑索引 KiB">4,288.50</div></div></section>
+<section id="g5"><a href="#top">回到顶部 ↑</a><h2>按 ID 升序排列（sorted） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:79.8797%"></i></span><div data-label="中位数 μs">504.840</div><div data-label="P90 μs">512.610</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">632.000</div><div data-label="P90 μs">652.925</div><div data-label="相对倍速">0.80×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:4.7239%"></i></span><div data-label="中位数 μs">29.855</div><div data-label="P90 μs">30.652</div><div data-label="相对倍速">16.91×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:9.5229%"></i></span><div data-label="中位数 μs">60.185</div><div data-label="P90 μs">61.963</div><div data-label="相对倍速">8.39×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:8.7254%"></i></span><div data-label="中位数 μs">55.145</div><div data-label="P90 μs">56.672</div><div data-label="相对倍速">9.15×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g6"><a href="#top">回到顶部 ↑</a><h2>按 ID 升序排列（sorted） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:78.8654%"></i></span><div data-label="中位数 μs">532.056</div><div data-label="P90 μs">569.611</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">674.638</div><div data-label="P90 μs">709.000</div><div data-label="相对倍速">0.79×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:24.4652%"></i></span><div data-label="中位数 μs">165.051</div><div data-label="P90 μs">180.457</div><div data-label="相对倍速">3.22×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:34.8981%"></i></span><div data-label="中位数 μs">235.436</div><div data-label="P90 μs">254.082</div><div data-label="相对倍速">2.26×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:27.2596%"></i></span><div data-label="中位数 μs">183.903</div><div data-label="P90 μs">250.041</div><div data-label="相对倍速">2.89×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g7"><a href="#top">回到顶部 ↑</a><h2>按集合归属聚集（clustered） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">598.889</div><div data-label="P90 μs">605.933</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:95.4638%"></i></span><div data-label="中位数 μs">571.722</div><div data-label="P90 μs">577.144</div><div data-label="相对倍速">1.05×</div><div data-label="逻辑索引 KiB">4,608.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:5.3717%"></i></span><div data-label="中位数 μs">32.171</div><div data-label="P90 μs">32.322</div><div data-label="相对倍速">18.62×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:3.2721%"></i></span><div data-label="中位数 μs">19.596</div><div data-label="P90 μs">19.713</div><div data-label="相对倍速">30.56×</div><div data-label="逻辑索引 KiB">4,845.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:2.9234%"></i></span><div data-label="中位数 μs">17.508</div><div data-label="P90 μs">17.621</div><div data-label="相对倍速">34.21×</div><div data-label="逻辑索引 KiB">4,846.50</div></div></section>
+<section id="g8"><a href="#top">回到顶部 ↑</a><h2>按集合归属聚集（clustered） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 25,347</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">709.957</div><div data-label="P90 μs">739.143</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:88.8381%"></i></span><div data-label="中位数 μs">630.712</div><div data-label="P90 μs">658.888</div><div data-label="相对倍速">1.13×</div><div data-label="逻辑索引 KiB">4,608.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:16.0115%"></i></span><div data-label="中位数 μs">113.675</div><div data-label="P90 μs">115.918</div><div data-label="相对倍速">6.25×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:19.1442%"></i></span><div data-label="中位数 μs">135.916</div><div data-label="P90 μs">143.458</div><div data-label="相对倍速">5.22×</div><div data-label="逻辑索引 KiB">4,845.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:18.6309%"></i></span><div data-label="中位数 μs">132.271</div><div data-label="P90 μs">138.466</div><div data-label="相对倍速">5.37×</div><div data-label="逻辑索引 KiB">4,846.50</div></div></section>
+<section id="g9"><a href="#top">回到顶部 ↑</a><h2>高密度集合（dense） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 734,003 · B = 838,860 · C = 943,718 · 命中 528,616</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:50.8201%"></i></span><div data-label="中位数 μs">5,174.250</div><div data-label="P90 μs">6,161.350</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">10,181.500</div><div data-label="P90 μs">12,945.200</div><div data-label="相对倍速">0.51×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:4.3287%"></i></span><div data-label="中位数 μs">440.725</div><div data-label="P90 μs">508.958</div><div data-label="相对倍速">11.74×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:5.7953%"></i></span><div data-label="中位数 μs">590.050</div><div data-label="P90 μs">641.190</div><div data-label="相对倍速">8.77×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:5.0791%"></i></span><div data-label="中位数 μs">517.130</div><div data-label="P90 μs">612.560</div><div data-label="相对倍速">10.01×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g10"><a href="#top">回到顶部 ↑</a><h2>高密度集合（dense） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 734,003 · B = 838,860 · C = 943,718 · 命中 528,616</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:52.9877%"></i></span><div data-label="中位数 μs">8,353.400</div><div data-label="P90 μs">17,682.800</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">15,764.800</div><div data-label="P90 μs">27,850.500</div><div data-label="相对倍速">0.53×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:25.7384%"></i></span><div data-label="中位数 μs">4,057.600</div><div data-label="P90 μs">5,285.700</div><div data-label="相对倍速">2.06×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:33.9567%"></i></span><div data-label="中位数 μs">5,353.200</div><div data-label="P90 μs">7,785.000</div><div data-label="相对倍速">1.56×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:32.7901%"></i></span><div data-label="中位数 μs">5,169.300</div><div data-label="P90 μs">7,784.900</div><div data-label="相对倍速">1.62×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g11"><a href="#top">回到顶部 ↑</a><h2>B 与 C 重叠少（low_overlap） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 1,008</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:67.6186%"></i></span><div data-label="中位数 μs">590.890</div><div data-label="P90 μs">619.640</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">873.857</div><div data-label="P90 μs">945.229</div><div data-label="相对倍速">0.68×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:1.5896%"></i></span><div data-label="中位数 μs">13.891</div><div data-label="P90 μs">13.939</div><div data-label="相对倍速">42.54×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:5.1130%"></i></span><div data-label="中位数 μs">44.680</div><div data-label="P90 μs">45.844</div><div data-label="相对倍速">13.22×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:4.4546%"></i></span><div data-label="中位数 μs">38.927</div><div data-label="P90 μs">39.987</div><div data-label="相对倍速">15.18×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g12"><a href="#top">回到顶部 ↑</a><h2>B 与 C 重叠少（low_overlap） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 104,857 · B = 419,430 · C = 629,145 · 命中 1,008</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:83.3773%"></i></span><div data-label="中位数 μs">762.640</div><div data-label="P90 μs">942.140</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">914.686</div><div data-label="P90 μs">1,247.343</div><div data-label="相对倍速">0.83×</div><div data-label="逻辑索引 KiB">12,384.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:2.8214%"></i></span><div data-label="中位数 μs">25.807</div><div data-label="P90 μs">26.381</div><div data-label="相对倍速">29.55×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:7.2179%"></i></span><div data-label="中位数 μs">66.022</div><div data-label="P90 μs">68.118</div><div data-label="相对倍速">11.55×</div><div data-label="逻辑索引 KiB">12,864.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:6.3650%"></i></span><div data-label="中位数 μs">58.220</div><div data-label="P90 μs">60.646</div><div data-label="相对倍速">13.10×</div><div data-label="逻辑索引 KiB">12,865.50</div></div></section>
+<section id="g13"><a href="#top">回到顶部 ↑</a><h2>小范围 ID 空间（small） · 交集筛选</h2>
+<p>全集 N = 16,384 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:70.8034%"></i></span><div data-label="中位数 μs">1.609</div><div data-label="P90 μs">1.669</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">192.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">2.272</div><div data-label="P90 μs">2.513</div><div data-label="相对倍速">0.71×</div><div data-label="逻辑索引 KiB">193.50</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:17.6770%"></i></span><div data-label="中位数 μs">0.402</div><div data-label="P90 μs">0.421</div><div data-label="相对倍速">4.01×</div><div data-label="逻辑索引 KiB">198.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:27.4878%"></i></span><div data-label="中位数 μs">0.625</div><div data-label="P90 μs">0.631</div><div data-label="相对倍速">2.58×</div><div data-label="逻辑索引 KiB">201.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:25.0270%"></i></span><div data-label="中位数 μs">0.569</div><div data-label="P90 μs">0.603</div><div data-label="相对倍速">2.83×</div><div data-label="逻辑索引 KiB">201.02</div></div></section>
+<section id="g14"><a href="#top">回到顶部 ↑</a><h2>小范围 ID 空间（small） · 交集读取</h2>
+<p>全集 N = 16,384 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:63.0600%"></i></span><div data-label="中位数 μs">1.882</div><div data-label="P90 μs">2.048</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">192.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">2.984</div><div data-label="P90 μs">3.224</div><div data-label="相对倍速">0.63×</div><div data-label="逻辑索引 KiB">193.50</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:47.6156%"></i></span><div data-label="中位数 μs">1.421</div><div data-label="P90 μs">1.743</div><div data-label="相对倍速">1.32×</div><div data-label="逻辑索引 KiB">198.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:75.0171%"></i></span><div data-label="中位数 μs">2.238</div><div data-label="P90 μs">2.444</div><div data-label="相对倍速">0.84×</div><div data-label="逻辑索引 KiB">201.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:73.6743%"></i></span><div data-label="中位数 μs">2.198</div><div data-label="P90 μs">2.407</div><div data-label="相对倍速">0.86×</div><div data-label="逻辑索引 KiB">201.02</div></div></section>
+<section id="g15"><a href="#top">回到顶部 ↑</a><h2>稀疏 ID 集中分布（sparse_clustered） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:11.3590%"></i></span><div data-label="中位数 μs">1.687</div><div data-label="P90 μs">1.715</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:16.6257%"></i></span><div data-label="中位数 μs">2.469</div><div data-label="P90 μs">2.575</div><div data-label="相对倍速">0.68×</div><div data-label="逻辑索引 KiB">288.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">14.849</div><div data-label="P90 μs">15.678</div><div data-label="相对倍速">0.11×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:20.1354%"></i></span><div data-label="中位数 μs">2.990</div><div data-label="P90 μs">3.315</div><div data-label="相对倍速">0.56×</div><div data-label="逻辑索引 KiB">390.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:4.5218%"></i></span><div data-label="中位数 μs">0.671</div><div data-label="P90 μs">0.696</div><div data-label="相对倍速">2.51×</div><div data-label="逻辑索引 KiB">391.50</div></div></section>
+<section id="g16"><a href="#top">回到顶部 ↑</a><h2>稀疏 ID 集中分布（sparse_clustered） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:11.6221%"></i></span><div data-label="中位数 μs">1.951</div><div data-label="P90 μs">2.150</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:18.5354%"></i></span><div data-label="中位数 μs">3.112</div><div data-label="P90 μs">3.516</div><div data-label="相对倍速">0.63×</div><div data-label="逻辑索引 KiB">288.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">16.790</div><div data-label="P90 μs">19.311</div><div data-label="相对倍速">0.12×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:28.5860%"></i></span><div data-label="中位数 μs">4.800</div><div data-label="P90 μs">5.059</div><div data-label="相对倍速">0.41×</div><div data-label="逻辑索引 KiB">390.00</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:13.8898%"></i></span><div data-label="中位数 μs">2.332</div><div data-label="P90 μs">2.420</div><div data-label="相对倍速">0.84×</div><div data-label="逻辑索引 KiB">391.50</div></div></section>
+<section id="g17"><a href="#top">回到顶部 ↑</a><h2>稀疏 ID 分散分布（sparse_scattered） · 交集筛选</h2>
+<p>全集 N = 1,048,576 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:10.1708%"></i></span><div data-label="中位数 μs">1.680</div><div data-label="P90 μs">1.863</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:19.3336%"></i></span><div data-label="中位数 μs">3.194</div><div data-label="P90 μs">3.300</div><div data-label="相对倍速">0.53×</div><div data-label="逻辑索引 KiB">8,412.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">16.521</div><div data-label="P90 μs">17.574</div><div data-label="相对倍速">0.10×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:75.3469%"></i></span><div data-label="中位数 μs">12.448</div><div data-label="P90 μs">12.958</div><div data-label="相对倍速">0.13×</div><div data-label="逻辑索引 KiB">8,767.88</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:55.8456%"></i></span><div data-label="中位数 μs">9.226</div><div data-label="P90 μs">10.075</div><div data-label="相对倍速">0.18×</div><div data-label="逻辑索引 KiB">8,769.38</div></div></section>
+<section id="g18"><a href="#top">回到顶部 ↑</a><h2>稀疏 ID 分散分布（sparse_scattered） · 交集读取</h2>
+<p>全集 N = 1,048,576 · A = 1,638 · B = 6,553 · C = 9,830 · 命中 399</p>
+<small class="row head"><b>方法</b><span>中位耗时</span><div>中位数 μs</div><div>P90 μs</div><div>相对倍速</div><div>逻辑索引 KiB</div></small>
+<div class="row base"><b>FlatSparse</b><span class="bar"><i style="width:11.9294%"></i></span><div data-label="中位数 μs">2.221</div><div data-label="P90 μs">2.385</div><div data-label="相对倍速">1.00×</div><div data-label="逻辑索引 KiB">12,288.00</div></div>
+<div class="row "><b>PagedSparse</b><span class="bar"><i style="width:21.1672%"></i></span><div data-label="中位数 μs">3.942</div><div data-label="P90 μs">4.137</div><div data-label="相对倍速">0.56×</div><div data-label="逻辑索引 KiB">8,412.00</div></div>
+<div class="row "><b>FlatBits</b><span class="bar"><i style="width:100.0000%"></i></span><div data-label="中位数 μs">18.621</div><div data-label="P90 μs">20.130</div><div data-label="相对倍速">0.12×</div><div data-label="逻辑索引 KiB">12,672.00</div></div>
+<div class="row "><b>PageBits</b><span class="bar"><i style="width:93.8484%"></i></span><div data-label="中位数 μs">17.476</div><div data-label="P90 μs">19.135</div><div data-label="相对倍速">0.13×</div><div data-label="逻辑索引 KiB">8,767.88</div></div>
+<div class="row "><b>Hierarchy</b><span class="bar"><i style="width:74.5123%"></i></span><div data-label="中位数 μs">13.875</div><div data-label="P90 μs">14.474</div><div data-label="相对倍速">0.16×</div><div data-label="逻辑索引 KiB">8,769.38</div></div></section></body></html>
