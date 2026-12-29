@@ -119,6 +119,20 @@ python3 -B experiments/WorkerBudget/assist.py --verify "$OUT/assist-sorted"
 
 每种输入应有 256 个进程和 131,072 个单次样本。用相同分区数和等待方式比较开关两侧，另固定等待方式比较 8 和 16 分区。优先报告 8 分区 Timed500 和 16 分区 Timed500 的差异。保留每进程 P50、P90、P99、最慢查询、512 次读取的 CPU 总时间和接手的分区数。记录运行时可见 CPU、实际可用核、进程亲和性、配额和已知并行负载。分别报告每轮和跨进程中位数，另列最差一轮 P90。若没有任何接手，只能判断启用协议本身的开销。复测 Native AOT 时使用新目录，不合并两种发布方式。
 
+### 复测十个外部实现的动态更新
+
+先按[十方动态对照](experiments/Mutation/field.md)准备与静态实验相同的锁定依赖。用 `--runs 1` 在新目录试跑，检查 12 个进程、576 条批次和全部命中数，再换目录运行 12 轮。SparseJoin 两档命令都必须带 `cold`。外部项目也不在第一步前预读。运行参数、试跑状态和版本摘要见输出的 `config.json`。正式批次必须为 `trial=false`。每种发布方式分别复核 144 个进程、6,912 条原始记录、两张各 118 行的对照表。每个程序分别报告首次改值、首循环其余操作、后续三个循环、全进程 CPU 与峰值，列出各项实际落后的情形。
+
+无需第三方程序即可离线核对仓库数据。
+
+~~~bash
+python3 -B experiments/Mutation/field.py --verify results/revision/field
+python3 -B experiments/Mutation/field_pairs.py --root results/revision/field --verify results/revision/field-pairs.csv
+python3 -B experiments/Mutation/preread.py --verify results/revision/preread
+~~~
+
+没有全套外部依赖时，仍可执行同一份程序开关预读的[四组对照](experiments/Mutation/field.md#单独测量预读)。保留试跑的错误记录和缺失项。只有十个外部程序都实际执行并且核验通过的批次才计十方名次。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

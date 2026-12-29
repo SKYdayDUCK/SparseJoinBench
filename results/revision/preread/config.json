@@ -1,0 +1,138 @@
+{
+  "engines": [
+    "Cold8",
+    "Warm8",
+    "Cold16",
+    "Warm16"
+  ],
+  "groups": {
+    "Cold8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold"
+    ],
+    "Warm8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed"
+    ],
+    "Cold16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold"
+    ],
+    "Warm16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed"
+    ]
+  },
+  "native": true,
+  "order": [
+    [
+      "Cold8",
+      "Warm8",
+      "Warm16",
+      "Cold16"
+    ],
+    [
+      "Warm8",
+      "Cold16",
+      "Cold8",
+      "Warm16"
+    ],
+    [
+      "Cold16",
+      "Warm16",
+      "Warm8",
+      "Cold8"
+    ],
+    [
+      "Warm16",
+      "Cold8",
+      "Cold16",
+      "Warm8"
+    ],
+    [
+      "Cold8",
+      "Warm8",
+      "Warm16",
+      "Cold16"
+    ],
+    [
+      "Warm8",
+      "Cold16",
+      "Cold8",
+      "Warm16"
+    ],
+    [
+      "Cold16",
+      "Warm16",
+      "Warm8",
+      "Cold8"
+    ],
+    [
+      "Warm16",
+      "Cold8",
+      "Cold16",
+      "Warm8"
+    ],
+    [
+      "Cold8",
+      "Warm8",
+      "Warm16",
+      "Cold16"
+    ],
+    [
+      "Warm8",
+      "Cold16",
+      "Cold8",
+      "Warm16"
+    ],
+    [
+      "Cold16",
+      "Warm16",
+      "Warm8",
+      "Cold8"
+    ],
+    [
+      "Warm16",
+      "Cold8",
+      "Cold16",
+      "Warm8"
+    ]
+  ],
+  "runs": 12,
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "Mutation": "48ff1ee16d7faa575c0dbbbe76c45a2448ac82581c2785e2d2cc0b277be22da6"
+  }
+}

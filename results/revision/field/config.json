@@ -1,0 +1,299 @@
+{
+  "engines": [
+    "Update8",
+    "Update16",
+    "Bevy",
+    "EnTT",
+    "Flecs",
+    "Specs",
+    "EntityX",
+    "Ark",
+    "Goke",
+    "Entitas",
+    "Frent",
+    "Ritmo"
+  ],
+  "groups": {
+    "Update8": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "8",
+        "timed",
+        "cold"
+      ]
+    },
+    "Update16": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "timed",
+        "cold"
+      ]
+    },
+    "Bevy": {
+      "entry": "Bevy",
+      "args": []
+    },
+    "EnTT": {
+      "entry": "EnTT",
+      "args": []
+    },
+    "Flecs": {
+      "entry": "Flecs",
+      "args": []
+    },
+    "Specs": {
+      "entry": "Specs",
+      "args": []
+    },
+    "EntityX": {
+      "entry": "EntityX",
+      "args": []
+    },
+    "Ark": {
+      "entry": "Ark",
+      "args": [
+        "--mutation"
+      ]
+    },
+    "Goke": {
+      "entry": "Goke",
+      "args": [
+        "--mutation"
+      ]
+    },
+    "Entitas": {
+      "entry": "Entitas",
+      "args": [
+        "--mutation"
+      ]
+    },
+    "Frent": {
+      "entry": "Frent",
+      "args": [
+        "--mutation"
+      ]
+    },
+    "Ritmo": {
+      "entry": "Ritmo",
+      "args": [
+        "--mutation"
+      ]
+    }
+  },
+  "native": true,
+  "runs": 12,
+  "trial": false,
+  "order": [
+    [
+      "Update8",
+      "Update16",
+      "Ritmo",
+      "Bevy",
+      "Frent",
+      "EnTT",
+      "Entitas",
+      "Flecs",
+      "Goke",
+      "Specs",
+      "Ark",
+      "EntityX"
+    ],
+    [
+      "Update16",
+      "Bevy",
+      "Update8",
+      "EnTT",
+      "Ritmo",
+      "Flecs",
+      "Frent",
+      "Specs",
+      "Entitas",
+      "EntityX",
+      "Goke",
+      "Ark"
+    ],
+    [
+      "Bevy",
+      "EnTT",
+      "Update16",
+      "Flecs",
+      "Update8",
+      "Specs",
+      "Ritmo",
+      "EntityX",
+      "Frent",
+      "Ark",
+      "Entitas",
+      "Goke"
+    ],
+    [
+      "EnTT",
+      "Flecs",
+      "Bevy",
+      "Specs",
+      "Update16",
+      "EntityX",
+      "Update8",
+      "Ark",
+      "Ritmo",
+      "Goke",
+      "Frent",
+      "Entitas"
+    ],
+    [
+      "Flecs",
+      "Specs",
+      "EnTT",
+      "EntityX",
+      "Bevy",
+      "Ark",
+      "Update16",
+      "Goke",
+      "Update8",
+      "Entitas",
+      "Ritmo",
+      "Frent"
+    ],
+    [
+      "Specs",
+      "EntityX",
+      "Flecs",
+      "Ark",
+      "EnTT",
+      "Goke",
+      "Bevy",
+      "Entitas",
+      "Update16",
+      "Frent",
+      "Update8",
+      "Ritmo"
+    ],
+    [
+      "EntityX",
+      "Ark",
+      "Specs",
+      "Goke",
+      "Flecs",
+      "Entitas",
+      "EnTT",
+      "Frent",
+      "Bevy",
+      "Ritmo",
+      "Update16",
+      "Update8"
+    ],
+    [
+      "Ark",
+      "Goke",
+      "EntityX",
+      "Entitas",
+      "Specs",
+      "Frent",
+      "Flecs",
+      "Ritmo",
+      "EnTT",
+      "Update8",
+      "Bevy",
+      "Update16"
+    ],
+    [
+      "Goke",
+      "Entitas",
+      "Ark",
+      "Frent",
+      "EntityX",
+      "Ritmo",
+      "Specs",
+      "Update8",
+      "Flecs",
+      "Update16",
+      "EnTT",
+      "Bevy"
+    ],
+    [
+      "Entitas",
+      "Frent",
+      "Goke",
+      "Ritmo",
+      "Ark",
+      "Update8",
+      "EntityX",
+      "Update16",
+      "Specs",
+      "Bevy",
+      "Flecs",
+      "EnTT"
+    ],
+    [
+      "Frent",
+      "Ritmo",
+      "Entitas",
+      "Update8",
+      "Goke",
+      "Update16",
+      "Ark",
+      "Bevy",
+      "EntityX",
+      "EnTT",
+      "Specs",
+      "Flecs"
+    ],
+    [
+      "Ritmo",
+      "Update8",
+      "Frent",
+      "Update16",
+      "Entitas",
+      "Bevy",
+      "Goke",
+      "EnTT",
+      "Ark",
+      "Flecs",
+      "EntityX",
+      "Specs"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "pre_read": false,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a",
+    "Specs": "a3268315bc24de6a268ff254d7a5a3083f1fda6647aef1ee3e8ad72e4ad109f9",
+    "EntityX": "598c896e40590ceb8ce2e9ebdb8362ef10293ebd89c75e781913efa9e778923b",
+    "Ark": "83e5ca8a07c59faf7942a381106432adffcb976db2c8019a6b7cce3379d16e8c",
+    "Goke": "08dd46ffd6e18bd33710c9127c29b056a6d33755ad0ce691cb3518fc4b524a57",
+    "Entitas": "f642773a5e77482bba63e050256b6c920a0614138b6033e58b026c1770e1cde5",
+    "Frent": "fd97bf23242d09d79c9fbb78e2a7d4f18b78203b9f77851331863c9358b8a545",
+    "Ritmo": "ac66ddfe7cf4be6f7bdb8663653abe8b0d203cac20f85a6336c0ad9ad112820d",
+    "node": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+    "dotnet": "a9815545dfbe0a76c3de14777725f362348eb3eacaa8f380fda850e8ec6d2ea9",
+    "Mutation": "48ff1ee16d7faa575c0dbbbe76c45a2448ac82581c2785e2d2cc0b277be22da6",
+    "Entitas.dll": "f8bea168a4d6a1ef7ecb1a75e0b65f5ea3b71ff891d202d60909ec4f4096ffa1",
+    "Frent.dll": "907b2c35527a1f935c604c6f4c883c46461c221ecde8f6dda9811ec3bb391a71",
+    "package-lock.json": "74c4890a48dc952372b54aa72934ba2a938df6df4c5518287cdd9accf1e2bef8"
+  }
+}

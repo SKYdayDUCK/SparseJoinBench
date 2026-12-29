@@ -1,0 +1,152 @@
+{
+  "source": "943a6f6a60c3e98fdb717b0fa6147577fec7d979",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "sdk": "10.0.100-rc.1.25451.107",
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "tools": {
+    "rustc": "1.101.0",
+    "cargo": "1.101.0",
+    "g++": "16.1.0",
+    "go": "1.27.5",
+    "node": "v24.24.0"
+  },
+  "notes": "工具版本为采集时在该机核对的版本。复用的三个入口以哈希核对，未由当前工具链重新编译。版本号与入口摘要不能代替全部传递依赖的证明。",
+  "upstream": [
+    {
+      "name": "Bevy ECS",
+      "url": "https://github.com/bevyengine/bevy",
+      "version": "0.20.1"
+    },
+    {
+      "name": "EnTT",
+      "url": "https://github.com/skypjack/entt",
+      "version": "4.0.0",
+      "commit": "85c6bba014049b5de8fad49d25424df2f1f6a8c1"
+    },
+    {
+      "name": "Flecs",
+      "url": "https://github.com/SanderMertens/flecs",
+      "version": "4.2.0",
+      "commit": "6566d4b7bdc597d0b74d5e0a4104d4ae6ac49402"
+    },
+    {
+      "name": "Entitas",
+      "url": "https://github.com/sschmid/Entitas",
+      "version": "37547d1",
+      "commit": "37547d1bd280f3f1c1ef7edb44f2a206660fbfb4"
+    },
+    {
+      "name": "Specs",
+      "url": "https://github.com/amethyst/specs",
+      "version": "0.20.0"
+    },
+    {
+      "name": "EntityX",
+      "url": "https://github.com/alecthomas/entityx",
+      "version": "ed7c537",
+      "commit": "ed7c537aeef4099ade079189715aa1098e0a4fbb"
+    },
+    {
+      "name": "Ark",
+      "url": "https://github.com/mlange-42/ark",
+      "version": "0.8.4"
+    },
+    {
+      "name": "Ritmo",
+      "url": "https://github.com/typeonce-dev/ritmo",
+      "version": "0.30.0"
+    },
+    {
+      "name": "Frent",
+      "url": "https://github.com/itsBuggingMe/Frent",
+      "version": "0.9.1-beta"
+    },
+    {
+      "name": "GOKe",
+      "url": "https://github.com/kjkrol/goke",
+      "version": "3.10.0"
+    }
+  ],
+  "recipe": "experiments/Mutation/field.md",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "reused_artifacts": {
+    "config": "updates-host/updates-native/config.json",
+    "keys": [
+      "Bevy",
+      "EnTT",
+      "Flecs"
+    ]
+  },
+  "batches": [
+    {
+      "programs": "field/config.json",
+      "rounds": 12,
+      "processes": 144,
+      "raw_batches": 6912,
+      "sha256": {
+        "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+        "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+        "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a",
+        "Specs": "a3268315bc24de6a268ff254d7a5a3083f1fda6647aef1ee3e8ad72e4ad109f9",
+        "EntityX": "598c896e40590ceb8ce2e9ebdb8362ef10293ebd89c75e781913efa9e778923b",
+        "Ark": "83e5ca8a07c59faf7942a381106432adffcb976db2c8019a6b7cce3379d16e8c",
+        "Goke": "08dd46ffd6e18bd33710c9127c29b056a6d33755ad0ce691cb3518fc4b524a57",
+        "Entitas": "f642773a5e77482bba63e050256b6c920a0614138b6033e58b026c1770e1cde5",
+        "Frent": "fd97bf23242d09d79c9fbb78e2a7d4f18b78203b9f77851331863c9358b8a545",
+        "Ritmo": "ac66ddfe7cf4be6f7bdb8663653abe8b0d203cac20f85a6336c0ad9ad112820d",
+        "node": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+        "dotnet": "a9815545dfbe0a76c3de14777725f362348eb3eacaa8f380fda850e8ec6d2ea9",
+        "Mutation": "48ff1ee16d7faa575c0dbbbe76c45a2448ac82581c2785e2d2cc0b277be22da6",
+        "Entitas.dll": "f8bea168a4d6a1ef7ecb1a75e0b65f5ea3b71ff891d202d60909ec4f4096ffa1",
+        "Frent.dll": "907b2c35527a1f935c604c6f4c883c46461c221ecde8f6dda9811ec3bb391a71",
+        "package-lock.json": "74c4890a48dc952372b54aa72934ba2a938df6df4c5518287cdd9accf1e2bef8"
+      },
+      "start_utc": "2026-12-29T20:00:39.262019Z",
+      "end_utc": "2026-12-29T20:14:26.374051Z",
+      "reruns": 0,
+      "other_benchmarks_in_parallel": false,
+      "trial": false
+    },
+    {
+      "programs": "preread/config.json",
+      "rounds": 12,
+      "processes": 48,
+      "raw_batches": 2304,
+      "sha256": {
+        "Mutation": "48ff1ee16d7faa575c0dbbbe76c45a2448ac82581c2785e2d2cc0b277be22da6"
+      }
+    }
+  ],
+  "smoke": {
+    "rounds": 1,
+    "processes": 12,
+    "raw_batches": 576,
+    "entry_hashes_match_field": true,
+    "included_in_report_tables": false
+  },
+  "compiler_options": {
+    "Specs": "cargo build --release --locked, RUSTFLAGS=-C target-cpu=native",
+    "EntityX": "g++ -std=c++20 -O3 -march=native -DNDEBUG",
+    "Entitas": "dotnet build -c Release",
+    "Frent": "dotnet build -c Release",
+    "Ark": "go build",
+    "Goke": "go build",
+    "Ritmo": "npm ci, node main.mjs --mutation"
+  }
+}

@@ -111,6 +111,15 @@ python -B experiments/Mutation/field.py --verify .bench/field-aot
 
 比值为固定候选中位数除以同项最低对手中位数。胜平负逐轮与当轮最小值比较，任一侧为零的轮次不排名。外部实现的维护成本分布在写入和读取中，刷新不单独横比。各语言的初始化、命中计数方式、线程池和实际并行度有差异，进程指标还包括启动和建库。JIT 和 Native AOT 分批解读，每档只对照同批外部程序。
 
+## 分别与十个实际程序比较
+
+若要检查每个项目的逐轮结果，用 [field_pairs.py](field_pairs.py) 读取正式数据。以下命令先验证所有来源表，再生成或核对两档分区数各自与十个项目的 59 项对照，共 1,180 行。文件名须尚未存在。`best` 表示该行指定外部程序的中位数。`wins`、`ties` 和 `losses` 只对这两个程序逐轮计数。Windows 将 `python3` 改为 `python`。
+
+~~~bash
+python3 -B experiments/Mutation/field_pairs.py --root .bench/field-aot --out .bench/field-pairs.csv
+python3 -B experiments/Mutation/field_pairs.py --root .bench/field-aot --verify .bench/field-pairs.csv
+~~~
+
 ## 单独测量预读
 
 若要知道预读本身会改变多少时间，不能把前后两轮外部排名直接相减。[预读消融](preread.py)固定一份程序，分别在 8 和 16 分区下开启或跳过一次完整求和。其余参数与本轮十方对照完全相同。Warm 表示在第一次写入前预读一次，Cold 表示跳过。每个进程都重新建库，不复用另一配置的查询状态。四种组合轮换四轮后再重复两组，共 12 轮。

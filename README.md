@@ -47,6 +47,14 @@ Console.WriteLine(moving.CountMatches());                 // 2
 
 主要收益来自三个步骤。世界记录最近变更涉及的块，查询只检查相关的列版本，满块和只有一个缺口的块可以分段复制。重复计算固定纯函数时，还能沿用未变化块的小计。上表每次都全量求和。[逐项关闭优化](results/revision/ablation-256/summary.csv)把两种情况分别测量。
 
+## 十个框架在动态更新中的表现
+
+在同一台 Windows 主机上，每个进程建立 1,048,576 个实体。十二个程序都没有在第一次改值前额外求和。从修改 32 个连续实体到取得第一次完整结果，Bevy 用了 939.90 μs。SparseJoin 的本机 Native AOT 版本用 8 个分区时为 1,966.70 μs，用 16 个分区时为 3,344.35 μs。
+
+后续相同任务中，三者分别为 298.90、104.40 和 97.25 μs。两档 SparseJoin 在后续四种修改、三个读取次数的端到端耗时中位数都更低。计入首循环、单项写入和进程开销后，固定 8 分区在 59 项中领先全部外部项目 53 项，固定 16 分区领先 52 项。整进程 CPU 时间最低的是 Flecs，峰值工作集最小的是 EntityX。
+
+[完整结果](results/FIELD.md) · [各项目实际调用的接口](experiments/Mutation/field.md) · [逐项中位数与每轮胜负](results/revision/field/compare.csv)
+
 ## 工作线程迟到时怎么处理
 
 [线程调度实验](results/ASSIST.md)将进程限制在 9 个逻辑处理器上。百万级随机输入、最多自旋 500 μs 时，16 分区的查询中位数为 627.73 μs。允许提交者接手还没开始的分区后为 185.32 μs。直接改为 8 分区并关闭接手则为 90.85 μs，P90 也降到 95.55 μs。放开到 32 个逻辑处理器后，16 分区的中位数更低，但查询 CPU 成本高于 8 分区。这些结果来自 Windows 上同一份本机预编译程序。
@@ -57,7 +65,7 @@ Console.WriteLine(moving.CountMatches());                 // 2
 
 针对当前编号的占用者，写者可以用 [`TryUpdateCurrent`](GUIDE.md#已知当前槽位时怎样改值) 一次读出并更新已有组件。若要修改之前锁定的实体，应继续使用带代次的 `Entity`。在 AVX2 Native AOT、16 个分区下，固定 32 次集中改值的后续循环中位数从 2.30 降至 1.10 μs，分散改值从 4.65 降至 2.45 μs。计入刷新和读取后，十二个端到端耗时中有六项缩短。
 
-[本轮报告](results/UPDATES.md)对照了五种分区预算、三种等待方式和三种发布目标。它还用同一份源码重新测量下方十个框架的四组静态输入。动态更新只与 Bevy、EnTT、Flecs 比较。[运行方法及离线核验](experiments/Mutation/updates.md)列出了各次实验的固定参数。
+[此前的三方实验](results/UPDATES.md)对照了五种分区预算、三种等待方式和三种发布目标。它还用同一份源码重新测量下方十个框架的四组静态输入。当时的动态更新只与 Bevy、EnTT、Flecs 比较。[运行方法及离线核验](experiments/Mutation/updates.md)列出了各次实验的固定参数。
 
 当时 SparseJoin 已在写入前求过一次和，三个外部程序没有预读。这个差别会影响首循环。按本机指令集预编译后，固定八分区的 Update8 在 59 项动态指标中有 58 项中位数低于当批最快的外部程序，CPU 时间持平。复测时 59 项都更低。若将同库其他八个配置也纳入[逐项比较](results/revision/updates-repeat/updates-report-native/all-configs.csv)，复测中 Update8 仅有 8 项单独领先。两次测量均在同一台 Windows 主机上完成。
 
