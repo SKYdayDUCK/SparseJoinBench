@@ -6,4 +6,7 @@
     <Optimize>true</Optimize>
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="baselines/**/*.cs" />
+  </ItemGroup>
 </Project>

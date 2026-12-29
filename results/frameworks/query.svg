@@ -1,41 +1,166 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="444"
-    viewBox="0 0 960 444" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">百万实体联合查询</title>
-  <desc id="desc">命中 1,056,774 个实体 · 单次查询耗时中位数 · 越短越好</desc>
-  <rect width="960" height="444" fill="#f8fafc" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1428"
+    viewBox="0 0 960 1428" role="img" aria-labelledby="title" lang="zh-CN">
+  <title id="title">小规模与百万实体的联合查询耗时对比</title>
   <g font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" fill="#172c43">
-    <text x="36" y="52" font-size="30" font-weight="700">百万实体联合查询</text>
-    <text x="36" y="88" font-size="19" fill="#465e76">命中 1,056,774 个实体 · 单次查询耗时中位数 · 越短越好</text>
+  <g transform="translate(0 0)">
+    <rect width="960" height="706" fill="#f8fafc" rx="18"/>
+    <text x="36" y="52" font-size="30" font-weight="700">小规模实体联合查询</text>
+    <text x="36" y="88" font-size="19" fill="#465e76">命中 8,250 个实体 · 单次查询中位耗时 · 横轴为对数刻度，越靠左越快</text>
     <path d="M36 112 H924" stroke="#d6e0e9"/>
-    <g transform="translate(0 148)" font-size="20">
-      <text x="36" y="7" font-weight="600">SparseJoinBench</text>
-      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
-      <rect x="256" y="-11" width="2.168070620816986" height="22" fill="#087d72"/>
-      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">0.071 ms</text>
+    <path d="M264.0 154 V686" stroke="#c9d5e1"/>
+    <text x="264.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">1 μs</text>
+    <path d="M497.0 154 V686" stroke="#c9d5e1"/>
+    <text x="497.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">10 μs</text>
+    <path d="M730.0 154 V686" stroke="#c9d5e1"/>
+    <text x="730.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">100 μs</text>
+    <g transform="translate(0 178)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#087d72">SparseJoinBench</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="298.2734525052362" cy="0" r="8" fill="#087d72"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.403 μs</text>
     </g>
-    <g transform="translate(0 208)" font-size="20">
-      <text x="36" y="7" font-weight="600">EnTT · group</text>
-      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
-      <rect x="256" y="-11" width="33.33752596353566" height="22" fill="#466da0"/>
-      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.090 ms</text>
+    <g transform="translate(0 226)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Flecs</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="312.4454409758259" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.614 μs</text>
     </g>
-    <g transform="translate(0 268)" font-size="20">
-      <text x="36" y="7" font-weight="600">Specs · par_join</text>
-      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
-      <rect x="256" y="-11" width="40.66432033233325" height="22" fill="#466da0"/>
-      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.330 ms</text>
+    <g transform="translate(0 274)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Bevy</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="440.40967889482727" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">5.716 μs</text>
     </g>
-    <g transform="translate(0 328)" font-size="20">
-      <text x="36" y="7" font-weight="600">Shipyard</text>
-      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
-      <rect x="256" y="-11" width="161.96618970690054" height="22" fill="#466da0"/>
-      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">5.297 ms</text>
+    <g transform="translate(0 322)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Goke</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="471.1868932935829" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">7.748 μs</text>
     </g>
-    <g transform="translate(0 388)" font-size="20">
-      <text x="36" y="7" font-weight="600">Specs · join</text>
-      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
-      <rect x="256" y="-11" width="530.0" height="22" fill="#466da0"/>
-      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">17.332 ms</text>
+    <g transform="translate(0 370)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">EnTT</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="472.29292355339305" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">7.834 μs</text>
     </g>
+    <g transform="translate(0 418)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Frent</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="475.7062848551088" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">8.102 μs</text>
+    </g>
+    <g transform="translate(0 466)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Ark</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="490.8144527118912" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">9.407 μs</text>
+    </g>
+    <g transform="translate(0 514)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Ritmo</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="507.9724942585735" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">11.145 μs</text>
+    </g>
+    <g transform="translate(0 562)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Specs</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="588.935926941567" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">24.807 μs</text>
+    </g>
+    <g transform="translate(0 610)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">EntityX</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="689.8570053179894" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">67.253 μs</text>
+    </g>
+    <g transform="translate(0 658)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Entitas</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="704.1072807385225" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">77.423 μs</text>
+    </g>
+  </g>
+  <g transform="translate(0 722)">
+    <rect width="960" height="706" fill="#f8fafc" rx="18"/>
+    <text x="36" y="52" font-size="30" font-weight="700">百万实体随机联合查询</text>
+    <text x="36" y="88" font-size="19" fill="#465e76">命中 1,056,774 个实体 · 单次查询中位耗时 · 横轴为对数刻度，越靠左越快</text>
+    <path d="M36 112 H924" stroke="#d6e0e9"/>
+    <path d="M264.0 154 V686" stroke="#c9d5e1"/>
+    <text x="264.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">10 μs</text>
+    <path d="M380.5 154 V686" stroke="#c9d5e1"/>
+    <text x="380.5" y="141" text-anchor="middle" font-size="15" fill="#465e76">100 μs</text>
+    <path d="M497.0 154 V686" stroke="#c9d5e1"/>
+    <text x="497.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">1,000 μs</text>
+    <path d="M613.5 154 V686" stroke="#c9d5e1"/>
+    <text x="613.5" y="141" text-anchor="middle" font-size="15" fill="#465e76">10,000 μs</text>
+    <path d="M730.0 154 V686" stroke="#c9d5e1"/>
+    <text x="730.0" y="141" text-anchor="middle" font-size="15" fill="#465e76">100,000 μs</text>
+    <g transform="translate(0 178)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#087d72">SparseJoinBench</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="365.60620577517614" cy="0" r="8" fill="#087d72"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">74.500 μs</text>
+    </g>
+    <g transform="translate(0 226)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Bevy</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="367.2761694825941" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">77.000 μs</text>
+    </g>
+    <g transform="translate(0 274)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Flecs</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="415.67108405324177" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">200.400 μs</text>
+    </g>
+    <g transform="translate(0 322)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Frent</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="498.07627021782633" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,021.500 μs</text>
+    </g>
+    <g transform="translate(0 370)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Goke</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="498.5642603037361" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,031.400 μs</text>
+    </g>
+    <g transform="translate(0 418)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">EnTT</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="499.05730545405856" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,041.500 μs</text>
+    </g>
+    <g transform="translate(0 466)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Specs</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="502.170613334067" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,107.600 μs</text>
+    </g>
+    <g transform="translate(0 514)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Ark</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="507.3173928236766" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,226.200 μs</text>
+    </g>
+    <g transform="translate(0 562)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Ritmo</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="527.0251443050806" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1,810.200 μs</text>
+    </g>
+    <g transform="translate(0 610)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">EntityX</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="636.4925001253949" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">15,752.900 μs</text>
+    </g>
+    <g transform="translate(0 658)" font-size="20">
+      <text x="36" y="7" font-weight="600" fill="#466da0">Entitas</text>
+      <path d="M264 0 H730" stroke="#dce4ec"/>
+      <circle cx="708.4435062732218" cy="0" r="8" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">65,307.900 μs</text>
+    </g>
+  </g>
   </g>
 </svg>

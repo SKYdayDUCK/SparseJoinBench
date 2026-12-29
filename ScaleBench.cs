@@ -1,14 +1,22 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 
 static class ScaleBench
 {
     public static void Generate(string directory)
     {
+        foreach (string name in new[] { "reference.csv", "random.bin", "sorted.bin", "sparse.bin", "small.bin" })
+        {
+            string path = Path.Combine(directory, name);
+            if (Path.Exists(path)) throw new IOException($"目标已存在，拒绝覆盖：{path}");
+        }
         Directory.CreateDirectory(directory);
-        using var reference = new StreamWriter(Path.Combine(directory, "reference.csv"));
+        using var reference = new StreamWriter(File.Open(Path.Combine(directory, "reference.csv"), FileMode.CreateNew, FileAccess.Write));
         reference.WriteLine("scenario,universe,a,b,c,hits,checksum");
         GenerateSets(1 << 21, 7, 8, 9, "random");
-        GenerateSets(1 << 20, 1, 4, 6, "small");
+        GenerateSets(1 << 20, 1, 4, 6, "sparse");
+        GenerateSets(1 << 14, 7, 8, 9, "small");
 
         void GenerateSets(int universe, int a, int b, int c, string scenario)
         {
@@ -36,7 +44,7 @@ static class ScaleBench
 
             void Write(string name)
             {
-                using var writer = new BinaryWriter(File.Create(Path.Combine(directory, name + ".bin")));
+                using var writer = new BinaryWriter(File.Open(Path.Combine(directory, name + ".bin"), FileMode.CreateNew, FileAccess.Write));
                 writer.Write(universe);
                 writer.Write(x.Length);
                 writer.Write(y.Length);
@@ -58,38 +66,59 @@ static class ScaleBench
         }
     }
 
-    public static void Run(string path)
+    public static bool TryIterations(string text, out int iterations) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out iterations)
+        && iterations is >= 1 and <= 4096;
+
+    public static (int Universe, Entry[] X, Entry[] Y, Entry[] Z) Read(string path)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
         int universe = reader.ReadInt32();
         int a = reader.ReadInt32(), b = reader.ReadInt32(), c = reader.ReadInt32();
-        if (a < 0 || b < 0 || c < 0 || reader.BaseStream.Length != 16 + 8 * ((long)a + b + c))
+        if (universe is < 0 or > (1 << 21) || (uint)a > universe || (uint)b > universe || (uint)c > universe ||
+            reader.BaseStream.Length != 16 + 8 * ((long)a + b + c))
             throw new InvalidDataException("条目数量与文件长度不符。");
 
         Entry[] ReadColumn(int count)
         {
             var entries = new Entry[count];
+            var seen = new bool[universe];
             for (int i = 0; i < count; i++)
-                entries[i] = new Entry(reader.ReadInt32(), reader.ReadInt32());
+            {
+                int id = reader.ReadInt32();
+                if ((uint)id >= universe || seen[id])
+                    throw new InvalidDataException($"无效或重复的实体 ID {id}");
+                seen[id] = true;
+                entries[i] = new Entry(id, reader.ReadInt32());
+            }
             return entries;
         }
 
-        Entry[] x = ReadColumn(a), y = ReadColumn(b), z = ReadColumn(c);
-        long start = Stopwatch.GetTimestamp();
-        var snapshot = new JoinSnapshot(universe, x, y, z);
-        long build = Stopwatch.GetTimestamp() - start;
-        for (int i = 0; i < 3; i++) snapshot.Query();
+        return (universe, ReadColumn(a), ReadColumn(b), ReadColumn(c));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long Batch(int iterations, Func<long> query)
+    {
+        long sum = 0;
+        for (int i = 0; i < iterations; i++) sum = unchecked(sum + query());
+        return sum;
+    }
+
+    public static void Measure(string engine, long build, int hits, int iterations, Func<long> query)
+    {
+        for (int i = 0; i < 3; i++) Batch(iterations, query);
 
         var samples = new (long Ticks, long Sum)[15];
         for (int i = 0; i < samples.Length; i++)
         {
-            start = Stopwatch.GetTimestamp();
-            long sum = snapshot.Query();
+            long start = Stopwatch.GetTimestamp();
+            long sum = Batch(iterations, query);
             samples[i] = (Stopwatch.GetTimestamp() - start, sum);
         }
 
         static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Stopwatch.Frequency);
         for (int i = 0; i < samples.Length; i++)
-            Console.WriteLine($"SparseJoinBench,{Ns(build)},{snapshot.Count},{i},{Ns(samples[i].Ticks)},{samples[i].Sum}");
+            Console.WriteLine($"{engine},{Ns(build)},{hits},{i},{Ns(samples[i].Ticks)},{iterations},{samples[i].Sum}");
     }
 }
