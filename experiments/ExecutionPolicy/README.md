@@ -16,6 +16,16 @@ python experiments/ExecutionPolicy/run.py --input .bench/native-input --out .ben
 
 每轮 Sleep(16) 后测首次，再连续调用八次。gap 为上轮结束至本轮开始的实际毫秒数，含校验和调度开销。每遍首轮还含用于排除预热尾部自旋的 2 毫秒停顿及 CPU 计时读数。first 为首次，hot 为后八次均摊，batch 为后八次总计，total 为九次合计，均以微秒计。pass_cpu_ms 是整遍八轮含休眠、校验及最后 2 毫秒尾部等待的进程 CPU 时间，同遍各行重复，汇总 cpu_ms 每遍只计一次再相加。该值受系统计时粒度影响，只用于粗略比较。
 
+## 分开设置空闲等待与完成等待
+
+```powershell
+python experiments/ExecutionPolicy/run.py --only split --input ../SparseJoinEvolution/input --out results/split
+```
+
+仅显式指定 `--only split` 时运行。模式名中下划线前为后台线程空闲时等待新任务的方式，后为提交线程等待任务完成的方式。数字为定时自旋上限，单位为微秒。`park`、`adaptive`、`timed500` 在两端使用相同策略。另五种组合为 `park_timed500`、`adaptive_timed500`、`timed500_park`、`timed500_adaptive` 和 `timed100_timed500`。
+
+random 与 sparse 均沿用等待实验的五进程轮换、两遍交错、预热、Sleep(16) 后首次与紧跟八次读取、逐次校验及统计口径。每个进程共 256 条正式记录，在新目录生成 `wait_raw.csv` 和 `wait_summary.csv`。
+
 ## 独立复核自旋时限
 
 ```powershell

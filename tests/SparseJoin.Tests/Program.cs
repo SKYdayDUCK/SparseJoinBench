@@ -12,6 +12,7 @@ await Publication().WaitAsync(TimeSpan.FromSeconds(20));
 WorkerPolicyTests.Run();
 IncrementalSumTests.Run();
 StorageTests.Run();
+JournalTests.Run();
 MatchCounterTests.Run();
 BlockSumBatchTests.Run();
 Console.WriteLine("SparseJoin 验证通过。");

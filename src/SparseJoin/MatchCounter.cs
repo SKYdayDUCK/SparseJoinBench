@@ -36,8 +36,11 @@ public sealed class MatchCounter
         mask.Validate();
         LastRecomputedBlocks = 0;
         if (version == world.Version) return total;
-        for (int block = 0; block < counts.Length; block++)
+        Span<int> candidates = stackalloc int[Math.Min(World.LogCapacity, counts.Length)];
+        bool local = world.TryGetChangedBlocks(version, candidates, out int length);
+        for (int i = 0; i < (local ? length : counts.Length); i++)
         {
+            int block = local ? candidates[i] : i;
             if (!Changed(block)) continue;
             mask.Fill(block, words);
             int count = 0;

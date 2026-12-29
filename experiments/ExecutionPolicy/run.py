@@ -98,15 +98,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--only", choices=(*HEADERS, "spin", "backends", "widths"))
+    parser.add_argument("--only", choices=(*HEADERS, "spin", "backends", "widths", "split"))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
-    table = {"spin": "wait", "backends": "hybrid", "widths": "hybrid"}.get(args.only, args.only)
+    table = {"spin": "wait", "split": "wait", "backends": "hybrid", "widths": "hybrid"}.get(args.only, args.only)
     headers = HEADERS.copy()
     if args.only == "widths":
         headers["hybrid"] += " physical_blocks refresh_bytes"
     data = {key: [] for key in HEADERS if not table or key == table}
-    per_run = {"wait": 128 if args.only == "spin" else 192,
+    per_run = {"wait": {"spin": 128, "split": 256}.get(args.only, 192),
                "hybrid": 150 if args.only == "backends" else 100}
     for run in RUNS:
         print(f"{args.only or 'all'} {run}/5", flush=True)

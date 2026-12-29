@@ -30,14 +30,18 @@ public sealed class World
 {
     private readonly List<Column> columns = [];
     private readonly uint[] generations;
+    private readonly ulong[] alive;
+    internal const int LogCapacity = 256;
+    private readonly int[] changes;
+    private long initialVersion;
     private int liveCount;
     internal object Identity { get; } = new();
-    internal Entity[] Entities { get; }
+    internal ReadOnlySpan<uint> Generations => generations;
     internal int BlockCount { get; }
     internal bool PersistentBitmaps { get; }
 
     /// <summary>编号上界，不含该值。</summary>
-    public int Capacity => Entities.Length;
+    public int Capacity => generations.Length;
     /// <summary>每块覆盖的实体编号数。</summary>
     public int BlockSize { get; }
     /// <summary>创建、销毁、写入及成功移除成员时递增的数据版本。</summary>
@@ -52,8 +56,10 @@ public sealed class World
         BlockSize = blockSize;
         BlockCount = (capacity - 1) / blockSize + 1;
         PersistentBitmaps = persistentBitmaps;
-        Entities = new Entity[capacity];
         generations = new uint[capacity];
+        alive = new ulong[(capacity - 1) / 64 + 1];
+        // 小世界直接扫描块版本，不为每个世界额外保留变更日志。
+        changes = BlockCount >= 32 ? new int[LogCapacity] : [];
     }
 
     /// <summary>创建常驻位图世界，所有编号均已创建第一代实体，初始版本等于容量。</summary>
@@ -61,10 +67,11 @@ public sealed class World
     {
         var world = new World(capacity, blockSize);
         Array.Fill(world.generations, 1u);
-        for (int id = 0; id < capacity; id++)
-            world.Entities[id] = new Entity(world.Identity, id, 1);
+        Array.Fill(world.alive, ulong.MaxValue);
+        int tail = capacity & 63;
+        if (tail != 0) world.alive[^1] = (1UL << tail) - 1;
         world.liveCount = capacity;
-        world.Version = capacity;
+        world.initialVersion = world.Version = capacity;
         return world;
     }
 
@@ -72,9 +79,8 @@ public sealed class World
     public Entity GetEntity(int id)
     {
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
-        var entity = Entities[id];
-        if (entity.Generation == 0) throw new InvalidOperationException("该编号没有存活的实体。");
-        return entity;
+        if (!IsOccupied(id)) throw new InvalidOperationException("该编号没有存活的实体。");
+        return new Entity(Identity, id, generations[id]);
     }
 
     /// <summary>注册一个独立的列句柄，同一类型可注册多次。</summary>
@@ -124,14 +130,15 @@ public sealed class World
         {
             int id = entry.Id;
             if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(entries), id, "实体编号越界。");
-            if (!dense && Entities[id].Generation == 0) throw new InvalidOperationException($"编号 {id} 没有存活的实体。");
+            if (!dense && !IsOccupied(id)) throw new InvalidOperationException($"编号 {id} 没有存活的实体。");
             if (column.Contains(id)) throw new ArgumentException($"实体编号 {id} 重复。", nameof(entries));
             if (compact) column.ChangeMembership(id, true, version);
             else column.Write(id, entry.Value, false, version);
         }
         if (compact) column.FillCompact(entries);
         columns.Add(column);
-        Version = version;
+        // 已存在的查询不可能引用本次新注册的列，但仍需占用对应版本的日志槽。
+        if (!entries.IsEmpty) Publish(version, -1);
         return column;
     }
 
@@ -139,16 +146,21 @@ public sealed class World
     public Entity Create(int id)
     {
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
-        if (Entities[id].Generation != 0) throw new InvalidOperationException("该编号已被占用。");
+        if (IsOccupied(id)) throw new InvalidOperationException("该编号已被占用。");
         uint generation = checked(generations[id] + 1);
-        Version = checked(Version + 1);
+        long version = checked(Version + 1);
         generations[id] = generation;
+        alive[id >> 6] |= 1UL << (id & 63);
         liveCount++;
-        return Entities[id] = new Entity(Identity, id, generation);
+        Publish(version, id);
+        return new Entity(Identity, id, generation);
     }
 
+    private bool IsOccupied(int id) => (alive[id >> 6] & (1UL << (id & 63))) != 0;
+
     /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
-    public bool IsAlive(Entity entity) => entity.Identity == Identity && Entities[entity.Id] == entity;
+    public bool IsAlive(Entity entity) => entity.Identity == Identity &&
+        IsOccupied(entity.Id) && generations[entity.Id] == entity.Generation;
 
     private void RequireAlive(Entity entity)
     {
@@ -160,11 +172,12 @@ public sealed class World
     public void Destroy(Entity entity)
     {
         RequireAlive(entity);
-        Version = checked(Version + 1);
+        long version = checked(Version + 1);
         foreach (var column in columns)
-            if (column.Contains(entity.Id)) column.RemoveMember(entity.Id, Version);
-        Entities[entity.Id] = default;
+            if (column.Contains(entity.Id)) column.RemoveMember(entity.Id, version);
+        alive[entity.Id >> 6] &= ~(1UL << (entity.Id & 63));
         liveCount--;
+        Publish(version, entity.Id);
     }
 
     /// <summary>添加成员或更新已有值。仅改值时保留成员版本。</summary>
@@ -175,7 +188,7 @@ public sealed class World
         int id = entity.Id;
         long version = checked(Version + 1);
         column.Write(id, value, column.Contains(id), version);
-        Version = version;
+        Publish(version, id);
     }
 
     /// <summary>移除指定列成员。成员本来就不存在时返回 false，版本不变。</summary>
@@ -184,8 +197,54 @@ public sealed class World
         RequireAlive(entity);
         RequireColumn(column);
         if (!column.Contains(entity.Id)) return false;
-        Version = checked(Version + 1);
-        column.RemoveMember(entity.Id, Version);
+        long version = checked(Version + 1);
+        column.RemoveMember(entity.Id, version);
+        Publish(version, entity.Id);
+        return true;
+    }
+
+    private void Publish(long version, int id)
+    {
+        if (changes.Length != 0)
+            changes[(int)(version & (LogCapacity - 1))] = id < 0 ? -1 : id / BlockSize;
+        Version = version;
+    }
+
+    // 成功时返回去重后严格升序的候选块，具体查询仍按列版本判断相关性。历史不完整或空间不足时由调用方全扫。
+    internal bool TryGetChangedBlocks(long since, Span<int> destination, out int count)
+    {
+        count = 0;
+        if (since == Version) return true;
+        if (since < initialVersion || since > Version || Version - since > changes.Length) return false;
+
+        Span<int> candidates = stackalloc int[(int)(Version - since)];
+        int length = 0, previous = -1;
+        bool sorted = true;
+        while (since < Version)
+        {
+            int block = changes[(int)(++since & (LogCapacity - 1))];
+            if (block < 0 || block == previous) continue;
+            if (block < previous) sorted = false;
+            candidates[length++] = block;
+            previous = block;
+        }
+        if (sorted)
+        {
+            if (!candidates[..length].TryCopyTo(destination)) return false;
+            count = length;
+            return true;
+        }
+        candidates[..length].Sort();
+        for (int i = 0; i < length; i++)
+        {
+            if (i > 0 && candidates[i] == candidates[i - 1]) continue;
+            if (count == destination.Length)
+            {
+                count = 0;
+                return false;
+            }
+            destination[count++] = candidates[i];
+        }
         return true;
     }
 

@@ -52,11 +52,14 @@ public sealed class IncrementalSum
                 Array.Resize(ref partials, blocks);
                 indices = new int[blocks];
             }
-            int count = 0;
-            for (int i = 0; i < blocks; i++)
-                if (previous == null || i >= previous.BlockCount ||
-                    !ReferenceEquals(previous.GetBlock(i), snapshot.GetBlock(i)))
-                    indices[count++] = i;
+            var changed = snapshot.ChangesSince(previous);
+            int count = changed.Length;
+            if (!changed.IsEmpty) changed.CopyTo(indices);
+            else
+                for (int i = 0; i < blocks; i++)
+                    if (previous == null || i >= previous.BlockCount ||
+                        !ReferenceEquals(previous.GetBlock(i), snapshot.GetBlock(i)))
+                        indices[count++] = i;
 
             // 回调只写各自的暂存槽。所有分区成功返回后才能改写已提交的部分和。
             if (workers != null)
@@ -65,9 +68,16 @@ public sealed class IncrementalSum
                 for (int j = 0; j < count; j++)
                     ComputeBlock(indices[j], snapshot.GetBlock(indices[j]));
 
-            for (int j = 0; j < count; j++) partials[indices[j]] = pending[indices[j]];
-            long sum = 0;
-            for (int i = 0; i < blocks; i++) sum = unchecked(sum + partials[i]);
+            // 直接后继具有相同的逻辑块范围，回绕加法允许按差额更新总和。
+            long sum = changed.IsEmpty ? 0 : total;
+            for (int j = 0; j < count; j++)
+            {
+                int i = indices[j];
+                if (!changed.IsEmpty) sum = unchecked(sum + pending[i] - partials[i]);
+                partials[i] = pending[i];
+            }
+            if (changed.IsEmpty)
+                for (int i = 0; i < blocks; i++) sum = unchecked(sum + partials[i]);
             previous = snapshot;
             LastRecomputedBlocks = count;
             return total = sum;

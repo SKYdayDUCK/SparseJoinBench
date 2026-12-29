@@ -5,19 +5,19 @@ using System.Globalization;
 using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 3 || args[2] is not ("all" or "wait" or "hybrid" or "spin" or "backends" or "widths"))
-    throw new ArgumentException("ExecutionPolicy <input> <run> <all|wait|hybrid|spin|backends|widths>");
+if (args.Length != 3 || args[2] is not ("all" or "wait" or "hybrid" or "spin" or "backends" or "widths" or "split"))
+    throw new ArgumentException("ExecutionPolicy <input> <run> <all|wait|hybrid|spin|backends|widths|split>");
 const int Width = 65536;
 int run = int.Parse(args[1]);
 foreach (string scenario in run % 2 == 1 ? new[] { "random", "sparse" } : new[] { "sparse", "random" })
 {
-    if (scenario == "sparse" && args[2] is not ("all" or "wait")) continue;
+    if (scenario == "sparse" && args[2] is not ("all" or "wait" or "split")) continue;
     var (size, x, y, z) = ScaleBench.Read(Path.Combine(args[0], scenario + ".bin"));
     var reference = File.ReadLines(Path.Combine(args[0], "reference.csv"))
         .Single(line => line.StartsWith(scenario + ",")).Split(',');
     int hits = int.Parse(reference[5]);
     long checksum = long.Parse(reference[6]);
-    if (args[2] is "all" or "wait" or "spin") MeasureWait(scenario, size, x, y, z, hits, checksum);
+    if (args[2] is "all" or "wait" or "spin" or "split") MeasureWait(scenario, size, x, y, z, hits, checksum);
     if (scenario == "random" && args[2] is ("all" or "hybrid" or "backends" or "widths"))
         MeasureHybrid(size, x, y, z, hits, checksum);
 }
@@ -31,9 +31,13 @@ void MeasureWait(string scenario, int size, Entry[] x, Entry[] y, Entry[] z, int
     var snapshot = world.Select(a, b, c).Build().Refresh();
     if (snapshot.Count != hits) throw new InvalidDataException("命中数不符");
     Func<Block, long> compute = block => Int32Wide.Checksum(block, a, b, c);
-    string[] modes = args[2] == "spin"
-        ? ["park", "timed50", "timed500", "timed100", "adaptive", "timed350", "timed750", "timed200"]
-        : ["serial", "timed20", "park", "timed100", "adaptive", "timed500"];
+    string[] modes = args[2] switch
+    {
+        "spin" => ["park", "timed50", "timed500", "timed100", "adaptive", "timed350", "timed750", "timed200"],
+        "split" => ["park", "park_timed500", "timed500_park", "adaptive", "adaptive_timed500",
+                    "timed500_adaptive", "timed500", "timed100_timed500"],
+        _ => ["serial", "timed20", "park", "timed100", "adaptive", "timed500"]
+    };
     using var process = Process.GetCurrentProcess();
     var results = new long[8];
     var samples = new (long Gap, long First, long Batch)[8];
@@ -47,6 +51,11 @@ void MeasureWait(string scenario, int size, Entry[] x, Entry[] y, Entry[] z, int
             "serial" => null,
             "park" => new SnapshotWorkers(16, WorkerWaitMode.Park),
             "adaptive" => new SnapshotWorkers(16, WorkerWaitMode.Adaptive),
+            "park_timed500" => new SnapshotWorkers(16, WorkerWaitMode.Park, 0, WorkerWaitMode.Timed, 500),
+            "adaptive_timed500" => new SnapshotWorkers(16, WorkerWaitMode.Adaptive, 0, WorkerWaitMode.Timed, 500),
+            "timed500_park" => new SnapshotWorkers(16, WorkerWaitMode.Timed, 500, WorkerWaitMode.Park, 0),
+            "timed500_adaptive" => new SnapshotWorkers(16, WorkerWaitMode.Timed, 500, WorkerWaitMode.Adaptive, 0),
+            "timed100_timed500" => new SnapshotWorkers(16, WorkerWaitMode.Timed, 100, WorkerWaitMode.Timed, 500),
             _ => new SnapshotWorkers(16, WorkerWaitMode.Timed, int.Parse(mode.AsSpan(5)))
         };
         long Sum() => pool == null ? snapshot.Sum(compute, ExecutionMode.Serial)

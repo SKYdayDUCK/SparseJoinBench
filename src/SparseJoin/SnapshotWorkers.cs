@@ -23,8 +23,8 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 {
     private const int Idle = 0, Running = 1, Disposed = 2;
     private const int Parked = -1, Ready = 1, Waiting = 2, Stop = 3;
-    private readonly WorkerWaitMode waitMode;
-    private readonly long spinTicks;
+    private readonly WorkerWaitMode idleMode, completionMode;
+    private readonly long idleSpinTicks, completionSpinTicks;
 
     // 将各线程频繁改写的状态和结果分隔开。每个槽只有一个提交者和一个工作线程。
     [StructLayout(LayoutKind.Sequential, Size = 128)]
@@ -64,12 +64,36 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     /// <param name="spinMicroseconds">取值 0 至 1,000,000。仅 Timed 使用该时限，0 表示直接挂起。
     /// Park 和 Adaptive 仍检查范围，但不使用该时限。</param>
     public SnapshotWorkers(int workers, WorkerWaitMode waitMode, int spinMicroseconds)
+        : this(workers, waitMode, spinMicroseconds, waitMode, spinMicroseconds, shared: true) { }
+
+    /// <summary>分别配置后台线程等待新任务和提交者等待结果的策略。仅 Timed 使用自旋时限，0 表示直接挂起。</summary>
+    /// <param name="workers">包含提交线程在内的分区上限，取值 1 至 256。</param>
+    /// <param name="idleMode">后台线程空闲时的等待方式。</param>
+    /// <param name="idleSpinMicroseconds">后台线程的自旋时限，取值 0 至 1,000,000。</param>
+    /// <param name="completionMode">提交者等待分区完成时的等待方式。</param>
+    /// <param name="completionSpinMicroseconds">提交者的自旋时限，取值 0 至 1,000,000。</param>
+    public SnapshotWorkers(int workers, WorkerWaitMode idleMode, int idleSpinMicroseconds,
+        WorkerWaitMode completionMode, int completionSpinMicroseconds)
+        : this(workers, idleMode, idleSpinMicroseconds, completionMode, completionSpinMicroseconds, shared: false) { }
+
+    private SnapshotWorkers(int workers, WorkerWaitMode idleMode, int idleSpinMicroseconds,
+        WorkerWaitMode completionMode, int completionSpinMicroseconds, bool shared)
     {
         if (workers is < 1 or > 256) throw new ArgumentOutOfRangeException(nameof(workers));
-        if (!Enum.IsDefined(waitMode)) throw new ArgumentOutOfRangeException(nameof(waitMode));
-        if (spinMicroseconds is < 0 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(spinMicroseconds));
-        this.waitMode = waitMode;
-        spinTicks = Stopwatch.Frequency * spinMicroseconds / 1_000_000;
+        if (!Enum.IsDefined(idleMode))
+            throw new ArgumentOutOfRangeException(shared ? "waitMode" : nameof(idleMode));
+        if (idleSpinMicroseconds is < 0 or > 1_000_000)
+            throw new ArgumentOutOfRangeException(shared ? "spinMicroseconds" : nameof(idleSpinMicroseconds));
+        if (!shared)
+        {
+            if (!Enum.IsDefined(completionMode)) throw new ArgumentOutOfRangeException(nameof(completionMode));
+            if (completionSpinMicroseconds is < 0 or > 1_000_000)
+                throw new ArgumentOutOfRangeException(nameof(completionSpinMicroseconds));
+        }
+        this.idleMode = idleMode;
+        this.completionMode = completionMode;
+        idleSpinTicks = Stopwatch.Frequency * idleSpinMicroseconds / 1_000_000;
+        completionSpinTicks = Stopwatch.Frequency * completionSpinMicroseconds / 1_000_000;
         slots = new Slot[workers - 1];
         threads = new Thread[slots.Length];
     }
@@ -139,10 +163,13 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
             EnsureStarted(partitions - 1);
             for (int i = 0; i < partitions - 1; i++) Publish(slots[i], Ready, Parked, ref interrupted);
             total = Compute(partitions - 1);
+            var mode = completionMode;
+            long ticks = completionSpinTicks;
             for (int i = 0; i < partitions - 1; i++)
             {
                 Slot slot = slots[i];
-                if (Volatile.Read(ref slot.State) > Idle) WaitForChange(slot, Ready, Waiting, ref interrupted);
+                if (Volatile.Read(ref slot.State) > Idle)
+                    WaitForChange(slot, Ready, Waiting, mode, ticks, ref interrupted);
                 total = unchecked(total + slot.Result);
             }
             error = failure;
@@ -200,11 +227,13 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     private void Work(int index)
     {
         Slot slot = slots[index];
+        var mode = idleMode;
+        long ticks = idleSpinTicks;
         while (true)
         {
             // 后台线程的调度中断不终止线程。Ready 和提交者已开始等待的 Waiting 都表示有任务。
             ThreadInterruptedException? ignored = null;
-            WaitForChange(slot, Idle, Parked, ref ignored);
+            WaitForChange(slot, Idle, Parked, mode, ticks, ref ignored);
             if (Volatile.Read(ref slot.State) == Stop) return;
             slot.Result = Compute(index);
             Publish(slot, Idle, Waiting, ref ignored);
@@ -213,7 +242,8 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 
     // 空闲时工作线程可将 Idle 改为 Parked；计算时提交者可将 Ready 改为 Waiting。
     // 在锁内登记等待，发布者先交换状态，只在对方确实登记过等待时才需要进入锁。
-    private void WaitForChange(Slot slot, int expected, int sleeping, ref ThreadInterruptedException? interrupted)
+    private static void WaitForChange(Slot slot, int expected, int sleeping, WorkerWaitMode waitMode,
+        long spinTicks, ref ThreadInterruptedException? interrupted)
     {
         if (waitMode == WorkerWaitMode.Timed && spinTicks > 0)
         {

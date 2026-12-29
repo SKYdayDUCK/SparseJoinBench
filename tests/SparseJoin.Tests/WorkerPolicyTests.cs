@@ -4,22 +4,32 @@ internal static class WorkerPolicyTests
 {
     public static void Run()
     {
-        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, (WorkerWaitMode)99));
-        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Timed, -1));
+        Check(Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, (WorkerWaitMode)99)).ParamName == "waitMode");
+        Check(Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Timed, -1)).ParamName == "spinMicroseconds");
         Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Park, 1_000_001));
+        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, (WorkerWaitMode)99, 0, WorkerWaitMode.Park, 0));
+        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Adaptive, -1, WorkerWaitMode.Timed, 50));
+        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Park, 0, (WorkerWaitMode)99, 0));
+        Reject<ArgumentOutOfRangeException>(() => new SnapshotWorkers(2, WorkerWaitMode.Timed, 50, WorkerWaitMode.Park, 1_000_001));
         var world = World.CreateDense(256, 64);
         var column = world.Register<int>("值");
         foreach (int id in new[] { 0, 64, 65, 192 }) world.Set(world.GetEntity(id), column, id);
         var snapshot = world.Select(column).Build().Refresh();
-        foreach (var mode in Enum.GetValues<WorkerWaitMode>())
-            Task.Run(() => CheckPolicy(snapshot, mode)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        void Verify(SnapshotWorkers pool)
+        {
+            Task.Run(() => CheckPolicy(snapshot, pool)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        }
+        foreach (var mode in Enum.GetValues<WorkerWaitMode>()) Verify(new SnapshotWorkers(8, mode));
+        Verify(new SnapshotWorkers(8, WorkerWaitMode.Park, 0, WorkerWaitMode.Timed, 50));
+        Verify(new SnapshotWorkers(8, WorkerWaitMode.Timed, 75, WorkerWaitMode.Adaptive, 0));
+        Verify(new SnapshotWorkers(8, WorkerWaitMode.Adaptive, 0, WorkerWaitMode.Park, 0));
         using var zero = new SnapshotWorkers(2, WorkerWaitMode.Timed, 0);
         Check(zero.Sum(snapshot, block => block.Count, 1) == 4);
     }
 
-    private static void CheckPolicy(Snapshot snapshot, WorkerWaitMode mode)
+    private static void CheckPolicy(Snapshot snapshot, SnapshotWorkers workers)
     {
-        using var pool = new SnapshotWorkers(8, mode);
+        using var pool = workers;
         Check(pool.StartedWorkers == 0);
         Check(pool.Sum(snapshot, b => b.Count) == 4 && pool.StartedWorkers == 0);
         Check(pool.Sum(snapshot, b => b.Count, 2) == 4 && pool.StartedWorkers == 1);
@@ -79,10 +89,10 @@ internal static class WorkerPolicyTests
         if (!condition) throw new InvalidOperationException("线程组策略检查失败");
     }
 
-    private static void Reject<T>(Action action) where T : Exception
+    private static T Reject<T>(Action action) where T : Exception
     {
         try { action(); }
-        catch (T) { return; }
+        catch (T error) { return error; }
         throw new InvalidOperationException($"应抛出 {typeof(T).Name}");
     }
 }

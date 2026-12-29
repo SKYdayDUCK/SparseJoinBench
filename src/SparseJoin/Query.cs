@@ -59,6 +59,7 @@ public sealed class Query
     private readonly ulong[] words;
     private readonly Change[] changes;
     private Snapshot? current;
+    private long lastCheckedVersion;
 
     private enum Change : byte { Clean, Value, Membership }
 
@@ -107,37 +108,55 @@ public sealed class Query
         var old = current;
         int count = world.BlockCount;
         bool full = old is null || options.Refresh == RefreshMode.Full;
+        int[] changed = [];
         if (!full)
         {
-            int dirty = 0, structural = 0;
-            if (world.Version != old!.Version)
+            if (world.Version == lastCheckedVersion)
             {
-                for (int i = 0; i < count; i++)
-                {
-                    changes[i] = Changed(i, old.Version);
-                    if (changes[i] != Change.Clean) dirty++;
-                    if (changes[i] == Change.Membership) structural++;
-                }
+                LastRefresh = new RefreshStats(0, 0, count, false);
+                return old!;
+            }
+            Span<int> candidates = stackalloc int[Math.Min(World.LogCapacity, count)];
+            bool local = world.TryGetChangedBlocks(lastCheckedVersion, candidates, out int length);
+            int dirty = 0, structural = 0;
+            for (int j = 0; j < (local ? length : count); j++)
+            {
+                int i = local ? candidates[j] : j;
+                changes[i] = Changed(i, lastCheckedVersion);
+                if (changes[i] == Change.Clean) continue;
+                if (local) candidates[dirty] = i;
+                dirty++;
+                if (changes[i] == Change.Membership) structural++;
             }
             if (dirty == 0)
             {
+                lastCheckedVersion = world.Version;
                 LastRefresh = new RefreshStats(0, 0, count, false);
                 return old!;
             }
             full = options.Refresh == RefreshMode.Adaptive && structural > 0
                 && (double)structural / count >= options.RebuildThreshold;
+            if (!full)
+            {
+                if (local) changed = candidates[..dirty].ToArray();
+                else
+                {
+                    changed = new int[dirty];
+                    int nextIndex = 0;
+                    for (int i = 0; i < count; i++)
+                        if (changes[i] != Change.Clean) changed[nextIndex++] = i;
+                }
+            }
         }
 
-        var blocks = new Block[count];
-        int built = 0, copied = 0;
-        for (int i = 0; i < count; i++)
+        int built = full ? count : changed.Length;
+        var blocks = full || built == count ? new Block[count] : old!.CloneBlocks();
+        int matches = full ? 0 : old!.Count;
+        long indexBytes = full ? 0 : old!.IndexBytes;
+        int copied = 0;
+        for (int k = 0; k < built; k++)
         {
-            if (!full && changes[i] == Change.Clean)
-            {
-                blocks[i] = old!.GetBlock(i);
-                continue;
-            }
-
+            int i = full ? k : changed[k];
             var previous = full ? null : old!.GetBlock(i);
             var rows = previous is null || changes[i] == Change.Membership
                 ? BuildRows(i, previous?.Rows) : previous.Rows;
@@ -145,7 +164,7 @@ public sealed class Query
             var columns = new Array[projected.Length];
             for (int j = 0; j < projected.Length; j++)
             {
-                if (share && projected[j].ValueStamps[i] <= old!.Version)
+                if (share && projected[j].ValueStamps[i] <= lastCheckedVersion)
                     columns[j] = previous!.ColumnAt(j);
                 else
                 {
@@ -154,10 +173,13 @@ public sealed class Query
                 }
             }
             blocks[i] = new Block(projection, rows, columns);
-            built++;
+            matches += rows.Ids.Length - (previous?.Count ?? 0);
+            indexBytes += rows.Bytes - (previous?.Rows.Bytes ?? 0);
         }
 
-        var next = new Snapshot(world.Version, world.BlockSize, projection, blocks);
+        var next = new Snapshot(world.Version, world.BlockSize, projection, blocks, matches, indexBytes,
+            full ? -1 : old!.Version, changed);
+        lastCheckedVersion = world.Version;
         LastRefresh = new RefreshStats(built, copied, count - built, full);
         Volatile.Write(ref current, next);
         return next;
@@ -180,16 +202,38 @@ public sealed class Query
         var ids = count == 0 ? Array.Empty<int>() : new int[count];
         var generations = count == 0 ? Array.Empty<uint>() : new uint[count];
         int start = block * world.BlockSize;
-        int row = 0;
-        for (int w = 0; w < words.Length; w++)
+        int length = Math.Min(world.BlockSize, world.Capacity - start);
+        if (count >= length - 1 && count > 0)
         {
-            ulong bits = words[w];
-            while (bits != 0)
+            // 满块或只缺一个实体时，代际可以沿缺口两侧直接复制。尾块的填充位不计入长度。
+            int gap = count;
+            if (count < length)
             {
-                int id = start + w * 64 + BitOperations.TrailingZeroCount(bits);
-                ids[row] = id;
-                generations[row++] = world.Entities[id].Generation;
-                bits &= bits - 1;
+                int w = 0;
+                while (words[w] == ulong.MaxValue) w++;
+                gap = w * 64 + BitOperations.TrailingZeroCount(~words[w]);
+            }
+            for (int i = 0; i < gap; i++) ids[i] = start + i;
+            world.Generations.Slice(start, gap).CopyTo(generations);
+            if (gap < count)
+            {
+                for (int i = gap; i < count; i++) ids[i] = start + i + 1;
+                world.Generations.Slice(start + gap + 1, count - gap).CopyTo(generations.AsSpan(gap));
+            }
+        }
+        else
+        {
+            int row = 0;
+            for (int w = 0; w < words.Length; w++)
+            {
+                ulong bits = words[w];
+                while (bits != 0)
+                {
+                    int id = start + w * 64 + BitOperations.TrailingZeroCount(bits);
+                    ids[row] = id;
+                    generations[row++] = world.Generations[id];
+                    bits &= bits - 1;
+                }
             }
         }
 

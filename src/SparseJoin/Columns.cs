@@ -198,10 +198,29 @@ public sealed class Column<T> : Column where T : unmanaged
 
     internal override Array Copy(int[] ids)
     {
+        if (ids.Length == 0) return Array.Empty<T>();
         var values = new T[ids.Length];
         if (dense != null)
         {
-            for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
+            // 查询按严格递增的 ID 投影。仅缺一个编号时，偏移从 0 变为 1 的位置就是分段点。
+            int first = ids[0];
+            int missing = ids[^1] - first + 1 - ids.Length;
+            if (missing == 0)
+                dense.AsSpan(first, ids.Length).CopyTo(values);
+            else if (missing == 1)
+            {
+                int lo = 1, hi = ids.Length - 1;
+                while (lo < hi)
+                {
+                    int mid = lo + (hi - lo) / 2;
+                    if (ids[mid] == first + mid) lo = mid + 1;
+                    else hi = mid;
+                }
+                dense.AsSpan(first, lo).CopyTo(values);
+                dense.AsSpan(ids[lo], ids.Length - lo).CopyTo(values.AsSpan(lo));
+            }
+            else
+                for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
         }
         else if (compact != null)
         {

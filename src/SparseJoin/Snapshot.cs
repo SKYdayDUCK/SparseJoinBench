@@ -6,21 +6,34 @@ namespace SparseJoin;
 internal sealed class Projection
 {
     internal readonly object Identity;
-    private readonly Dictionary<int, int> positions;
+    private readonly int firstSlot, length;
+    private readonly Dictionary<int, int>? positions;
 
     internal Projection(object identity, Column[] fields)
     {
         Identity = identity;
-        positions = new Dictionary<int, int>(fields.Length);
-        for (int i = 0; i < fields.Length; i++) positions.Add(fields[i].Slot, i);
+        length = fields.Length;
+        if (length == 0) return;
+        firstSlot = fields[0].Slot;
+        for (int i = 1; i < length; i++)
+        {
+            if (fields[i].Slot - firstSlot == i) continue;
+            positions = new Dictionary<int, int>(length);
+            for (int j = 0; j < length; j++) positions.Add(fields[j].Slot, j);
+            break;
+        }
     }
 
     internal int Position(Column column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        if (!ReferenceEquals(column.World.Identity, Identity) || !positions.TryGetValue(column.Slot, out int index))
-            throw new ArgumentException("列不属于此快照的投影。", nameof(column));
-        return index;
+        if (ReferenceEquals(column.World.Identity, Identity))
+        {
+            int index = column.Slot - firstSlot;
+            if (positions == null ? (uint)index < (uint)length : positions.TryGetValue(column.Slot, out index))
+                return index;
+        }
+        throw new ArgumentException("列不属于此快照的投影。", nameof(column));
     }
 }
 
@@ -131,19 +144,28 @@ public sealed partial class Snapshot
     private readonly int blockSize;
     private readonly Projection projection;
     private readonly Block[] blocks;
+    private readonly long predecessorVersion;
+    private readonly int[] changed;
 
-    internal Snapshot(long version, int blockSize, Projection projection, Block[] blocks)
+    internal Snapshot(long version, int blockSize, Projection projection, Block[] blocks,
+        int count, long indexBytes, long predecessorVersion, int[] changed)
     {
         Version = version;
         this.blockSize = blockSize;
         this.projection = projection;
         this.blocks = blocks;
-        foreach (var block in blocks)
-        {
-            Count += block.Count;
-            IndexBytes += block.Rows.Bytes;
-        }
+        Count = count;
+        IndexBytes = indexBytes;
+        this.predecessorVersion = predecessorVersion;
+        this.changed = changed;
     }
+
+    internal Block[] CloneBlocks() => (Block[])blocks.Clone();
+
+    // 每个查询独占一个投影对象。仅增量发布记录前驱版本，不持有前驱快照。
+    internal ReadOnlySpan<int> ChangesSince(Snapshot? previous) =>
+        previous != null && ReferenceEquals(projection, previous.projection) &&
+        predecessorVersion == previous.Version && BlockCount == previous.BlockCount ? changed : [];
 
     /// <summary>构造本快照时的世界版本。</summary>
     public long Version { get; }
