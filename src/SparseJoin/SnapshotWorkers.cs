@@ -4,15 +4,27 @@ using System.Runtime.InteropServices;
 
 namespace SparseJoin;
 
+/// <summary>后台线程空闲及提交者等待结果时采用的等待方式。</summary>
+public enum WorkerWaitMode
+{
+    /// <summary>自旋至指定时限后挂起。</summary>
+    Timed,
+    /// <summary>直接进入带条件的监视器等待。</summary>
+    Park,
+    /// <summary>短暂自旋，在即将让出调度前挂起，单核时直接挂起。</summary>
+    Adaptive
+}
+
 /// <summary>
-/// 供单一提交者重复使用的快照归并线程组。调用线程承担一个分区，其余线程在短暂自旋后休眠。
+/// 供单一提交者重复使用的快照归并线程组。调用线程承担一个分区，其余线程按需启动并复用。
 /// 使用完毕必须释放。并发或重入提交、计算期间释放均抛出 InvalidOperationException。
 /// </summary>
-public sealed class SnapshotWorkers : IDisposable
+public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 {
     private const int Idle = 0, Running = 1, Disposed = 2;
     private const int Parked = -1, Ready = 1, Waiting = 2, Stop = 3;
-    private static readonly long SpinTicks = Stopwatch.Frequency / 2000;
+    private readonly WorkerWaitMode waitMode;
+    private readonly long spinTicks;
 
     // 将各线程频繁改写的状态和结果分隔开。每个槽只有一个提交者和一个工作线程。
     [StructLayout(LayoutKind.Sequential, Size = 128)]
@@ -24,36 +36,54 @@ public sealed class SnapshotWorkers : IDisposable
 
     private readonly Slot[] slots;
     private readonly Thread[] threads;
+    private int started;
     private int state;
     private Snapshot? current;
     private Func<Block, long>? callback;
+    private Func<int, Block, long>? indexedCallback;
+    private int[]? indices;
+    private int blockCount;
     private int partitions;
     private ExceptionDispatchInfo? failure;
 
     /// <summary>最大并行分区数，包含调用线程。</summary>
     public int Workers => threads.Length + 1;
 
-    /// <summary>创建线程组。并行分区上限为 1 至 256，值为 1 时不创建后台线程。</summary>
-    public SnapshotWorkers(int workers)
+    /// <summary>已成功启动的后台线程累计数，不含提交线程，释放后保留该计数。</summary>
+    public int StartedWorkers => Volatile.Read(ref started);
+
+    /// <summary>并行分区上限为 1 至 256。默认使用 500 微秒的定时自旋。</summary>
+    public SnapshotWorkers(int workers) : this(workers, WorkerWaitMode.Timed) { }
+
+    /// <summary>使用指定等待方式。定时模式的自旋时限为 500 微秒。</summary>
+    public SnapshotWorkers(int workers, WorkerWaitMode waitMode) : this(workers, waitMode, 500) { }
+
+    /// <summary>创建按需启动的线程组，串行提交不启动后台线程。</summary>
+    /// <param name="workers">包含提交线程在内的分区上限，取值 1 至 256。</param>
+    /// <param name="waitMode">后台空闲与提交者等待结果共用的等待方式。</param>
+    /// <param name="spinMicroseconds">取值 0 至 1,000,000。仅 Timed 使用该时限，0 表示直接挂起。
+    /// Park 和 Adaptive 仍检查范围，但不使用该时限。</param>
+    public SnapshotWorkers(int workers, WorkerWaitMode waitMode, int spinMicroseconds)
     {
         if (workers is < 1 or > 256) throw new ArgumentOutOfRangeException(nameof(workers));
+        if (!Enum.IsDefined(waitMode)) throw new ArgumentOutOfRangeException(nameof(waitMode));
+        if (spinMicroseconds is < 0 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(spinMicroseconds));
+        this.waitMode = waitMode;
+        spinTicks = Stopwatch.Frequency * spinMicroseconds / 1_000_000;
         slots = new Slot[workers - 1];
         threads = new Thread[slots.Length];
-        int started = 0;
-        try
+    }
+
+    private void EnsureStarted(int required)
+    {
+        // 全部启动后才发布任务。失败时已启动的前缀仍归线程组所有，可复用或释放。
+        while (started < required)
         {
-            for (; started < threads.Length; started++)
-            {
-                int index = started;
-                slots[index] = new Slot();
-                threads[index] = new Thread(() => Work(index)) { IsBackground = true };
-                threads[index].UnsafeStart();
-            }
-        }
-        catch
-        {
-            Shutdown(started);
-            throw;
+            int index = started;
+            slots[index] = new Slot();
+            threads[index] = new Thread(() => Work(index)) { IsBackground = true };
+            threads[index].UnsafeStart();
+            Volatile.Write(ref started, index + 1);
         }
     }
 
@@ -63,7 +93,22 @@ public sealed class SnapshotWorkers : IDisposable
     /// 回调须线程安全。回调异常在所有分区结束后重新抛出，线程组仍可使用。
     /// 提交者在调度等待期间收到的线程中断延迟至本批次完成后抛出。
     /// </summary>
-    public long Sum(Snapshot snapshot, Func<Block, long> compute, int minRowsPerWorker = 65536)
+    public long Sum(Snapshot snapshot, Func<Block, long> compute, int minRowsPerWorker = 65536) =>
+        SumCore(snapshot, compute, null, null, 0, minRowsPerWorker);
+
+    void IBlockExecutor.Execute(BlockWork work) => work.ExecuteOn(this);
+
+    // 调用方保证前 count 个块号唯一，并在整个提交期间保持数组不变。
+    internal long SumIndexed(Snapshot snapshot, int[] indices, int count,
+        Func<int, Block, long> compute, int minRowsPerWorker)
+    {
+        ArgumentNullException.ThrowIfNull(indices);
+        ArgumentNullException.ThrowIfNull(compute);
+        return SumCore(snapshot, null, compute, indices, count, minRowsPerWorker);
+    }
+
+    private long SumCore(Snapshot snapshot, Func<Block, long>? compute, Func<int, Block, long>? indexed,
+        int[]? selected, int count, int minRowsPerWorker)
     {
         int prior = Interlocked.CompareExchange(ref state, Running, Idle);
         ObjectDisposedException.ThrowIf(prior == Disposed, this);
@@ -74,13 +119,24 @@ public sealed class SnapshotWorkers : IDisposable
         try
         {
             ArgumentNullException.ThrowIfNull(snapshot);
-            ArgumentNullException.ThrowIfNull(compute);
+            if (selected == null) ArgumentNullException.ThrowIfNull(compute);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minRowsPerWorker);
-            partitions = Math.Min(Workers, Math.Min(snapshot.BlockCount, snapshot.Count / minRowsPerWorker));
-            if (partitions < 2) return snapshot.Sum(compute, ExecutionMode.Serial);
+            int rows = snapshot.Count;
+            blockCount = snapshot.BlockCount;
+            if (selected != null)
+            {
+                if ((uint)count > (uint)selected.Length) throw new ArgumentOutOfRangeException(nameof(count));
+                blockCount = count;
+                rows = BlockWork.CountRows(snapshot, selected, count);
+            }
+            partitions = Math.Min(Workers, Math.Min(blockCount, rows / minRowsPerWorker));
 
             current = snapshot;
             callback = compute;
+            indices = selected;
+            indexedCallback = indexed;
+            if (partitions < 2) return SumRange(0, blockCount);
+            EnsureStarted(partitions - 1);
             for (int i = 0; i < partitions - 1; i++) Publish(slots[i], Ready, Parked, ref interrupted);
             total = Compute(partitions - 1);
             for (int i = 0; i < partitions - 1; i++)
@@ -95,6 +151,8 @@ public sealed class SnapshotWorkers : IDisposable
         {
             current = null;
             callback = null;
+            indices = null;
+            indexedCallback = null;
             failure = null;
             Volatile.Write(ref state, Idle);
         }
@@ -107,19 +165,36 @@ public sealed class SnapshotWorkers : IDisposable
     {
         try
         {
-            var snapshot = current!;
-            var compute = callback!;
-            int begin = (int)((long)index * snapshot.BlockCount / partitions);
-            int end = (int)((long)(index + 1) * snapshot.BlockCount / partitions);
-            long sum = 0;
-            for (int i = begin; i < end; i++) sum = unchecked(sum + compute(snapshot.GetBlock(i)));
-            return sum;
+            int begin = (int)((long)index * blockCount / partitions);
+            int end = (int)((long)(index + 1) * blockCount / partitions);
+            return SumRange(begin, end);
         }
         catch (Exception error)
         {
             Interlocked.CompareExchange(ref failure, ExceptionDispatchInfo.Capture(error), null);
             return 0;
         }
+    }
+
+    private long SumRange(int begin, int end)
+    {
+        var snapshot = current!;
+        long sum = 0;
+        if (indices is { } selected)
+        {
+            var compute = indexedCallback!;
+            for (int i = begin; i < end; i++)
+            {
+                int block = selected[i];
+                sum = unchecked(sum + compute(block, snapshot.GetBlock(block)));
+            }
+        }
+        else
+        {
+            var compute = callback!;
+            for (int i = begin; i < end; i++) sum = unchecked(sum + compute(snapshot.GetBlock(i)));
+        }
+        return sum;
     }
 
     private void Work(int index)
@@ -138,18 +213,20 @@ public sealed class SnapshotWorkers : IDisposable
 
     // 空闲时工作线程可将 Idle 改为 Parked；计算时提交者可将 Ready 改为 Waiting。
     // 在锁内登记等待，发布者先交换状态，只在对方确实登记过等待时才需要进入锁。
-    private static void WaitForChange(Slot slot, int expected, int sleeping, ref ThreadInterruptedException? interrupted)
+    private void WaitForChange(Slot slot, int expected, int sleeping, ref ThreadInterruptedException? interrupted)
     {
-        long start = Stopwatch.GetTimestamp();
-        while (Volatile.Read(ref slot.State) == expected)
+        if (waitMode == WorkerWaitMode.Timed && spinTicks > 0)
         {
-            if (Stopwatch.GetTimestamp() - start >= SpinTicks)
-            {
-                Synchronize(slot, expected, sleeping, ref interrupted);
-                return;
-            }
-            Thread.SpinWait(16);
+            long start = Stopwatch.GetTimestamp();
+            while (Volatile.Read(ref slot.State) == expected && Stopwatch.GetTimestamp() - start < spinTicks)
+                Thread.SpinWait(16);
         }
+        else if (waitMode == WorkerWaitMode.Adaptive)
+        {
+            SpinWait spin = default;
+            while (!spin.NextSpinWillYield && Volatile.Read(ref slot.State) == expected) spin.SpinOnce();
+        }
+        if (Volatile.Read(ref slot.State) == expected) Synchronize(slot, expected, sleeping, ref interrupted);
     }
 
     private static void Publish(Slot slot, int next, int sleeping, ref ThreadInterruptedException? interrupted)
@@ -190,7 +267,7 @@ public sealed class SnapshotWorkers : IDisposable
     {
         int prior = Interlocked.CompareExchange(ref state, Disposed, Idle);
         if (prior == Running) throw new InvalidOperationException("计算期间不能释放线程组。");
-        if (prior == Idle) Shutdown(threads.Length);
+        if (prior == Idle) Shutdown(started);
     }
 
     private void Shutdown(int count)

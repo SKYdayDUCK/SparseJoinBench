@@ -28,13 +28,22 @@ var movableQuery = world.Select(pos, vel, hp).Use(shared).Build();
 Console.WriteLine($"参战 {combatQuery.CountMatches()} 人，可移动 {movableQuery.CountMatches()} 人");
 Console.WriteLine($"交集缓存命中 {shared.Hits} 块，首次计算 {shared.Misses} 块");
 
+// 对同一查询的连续快照复用未变化块的结果，回调只读取当前块。
+var totalHp = new IncrementalSum(block =>
+{
+    long sum = 0;
+    foreach (var health in block.Read(hp)) sum += health.Current;
+    return sum;
+});
 var before = combatQuery.Refresh();
+long initialHp = totalHp.Sum(before);
 world.Set(warrior, hp, new Health(65, 100));
 combatQuery.Refresh();
 var after = combatQuery.Capture();
 if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
     throw new InvalidOperationException("战士未进入战斗快照。");
 Console.WriteLine($"战士生命值从 {oldHp.Current} 变为 {newHp.Current}");
+Console.WriteLine($"参战总生命值从 {initialHp} 变为 {totalHp.Sum(after)}");
 
 for (int i = 0; i < after.BlockCount; i++)
 {

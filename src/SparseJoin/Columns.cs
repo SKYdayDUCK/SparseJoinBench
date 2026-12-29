@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace SparseJoin;
 
 /// <summary>批量新建列时提供的当前实体编号及对应组件值。</summary>
@@ -6,7 +9,7 @@ public readonly record struct ComponentEntry<T>(int Id, T Value) where T : unman
 /// <summary>绑定单个世界的列句柄。列由句柄区分，名称仅供识别。</summary>
 public abstract class Column
 {
-    private readonly ulong[]? bitmap;
+    private protected readonly ulong[]? bitmap;
     private readonly bool[]? membership;
 
     /// <summary>注册时提供的名称。</summary>
@@ -58,21 +61,164 @@ public abstract class Column
         return scratch;
     }
 
+    internal abstract void RemoveMember(int id, long version);
     internal abstract Array Copy(int[] ids);
 }
 
 /// <summary>按实体编号存储非托管值的类型化列。通过所属世界写入，通过快照读取。</summary>
 public sealed class Column<T> : Column where T : unmanaged
 {
-    internal T[] Values { get; }
+    private readonly T[]? dense;
+    private readonly Page[]? pages;
+    private readonly T[]?[]? compact;
+    private readonly int shift, mask;
 
-    internal Column(World world, string name, int slot) : base(world, name, slot) =>
-        Values = new T[world.Capacity];
+    private struct Page
+    {
+        internal T[]? Values;
+        internal int Count;
+    }
+
+    /// <summary>源列已分配值槽的字节数，不含页目录、成员表、对象头和快照。尾页按实际容量计。</summary>
+    public long AllocatedValueBytes { get; private set; }
+
+    internal Column(World world, string name, int slot, int pageSize, bool compactStorage) : base(world, name, slot)
+    {
+        if (compactStorage)
+        {
+            compact = new T[(world.Capacity - 1) / 64 + 1][];
+            return;
+        }
+        if (pageSize == 0)
+        {
+            dense = new T[world.Capacity];
+            AllocatedValueBytes = dense.LongLength * Unsafe.SizeOf<T>();
+            return;
+        }
+        shift = BitOperations.Log2((uint)pageSize);
+        mask = pageSize - 1;
+        pages = new Page[((world.Capacity - 1) >> shift) + 1];
+    }
+
+    internal void Write(int id, T value, bool existing, long version)
+    {
+        if (dense != null) dense[id] = value;
+        else if (compact != null) WriteCompact(id, value, existing);
+        else WritePage(id, value, existing);
+        if (existing) ValueStamps[id / World.BlockSize] = version;
+        else ChangeMembership(id, true, version);
+    }
+
+    private static int Rank(ulong bits, int id) =>
+        BitOperations.PopCount(bits & ((1UL << (id & 63)) - 1));
+
+    // 所有成员都已登记，首次遇到每个字即可按最终成员数分配，不需要临时计数表。
+    internal void FillCompact(ReadOnlySpan<ComponentEntry<T>> entries)
+    {
+        foreach (ref readonly var entry in entries)
+        {
+            int word = entry.Id >> 6;
+            ulong bits = bitmap![word];
+            ref var values = ref compact![word];
+            values ??= new T[BitOperations.PopCount(bits)];
+            values[Rank(bits, entry.Id)] = entry.Value;
+        }
+        AllocatedValueBytes = (long)entries.Length * Unsafe.SizeOf<T>();
+    }
+
+    private void WriteCompact(int id, T value, bool existing)
+    {
+        int word = id >> 6;
+        ulong bits = bitmap![word];
+        int row = Rank(bits, id);
+        ref var values = ref compact![word];
+        if (!existing)
+        {
+            int count = BitOperations.PopCount(bits);
+            if (values == null || count == values.Length)
+            {
+                int capacity = (int)BitOperations.RoundUpToPowerOf2((uint)count + 1);
+                var grown = new T[capacity];
+                if (values != null)
+                {
+                    Array.Copy(values, grown, row);
+                    Array.Copy(values, row, grown, row + 1, count - row);
+                }
+                values = grown;
+                AllocatedValueBytes += (long)(capacity - count) * Unsafe.SizeOf<T>();
+            }
+            else if (row < count) Array.Copy(values, row, values, row + 1, count - row);
+        }
+        values![row] = value;
+    }
+
+    private void WritePage(int id, T value, bool existing)
+    {
+        ref var page = ref pages![id >> shift];
+        if (page.Values == null)
+        {
+            page.Values = new T[Math.Min(mask + 1, World.Capacity - (id & ~mask))];
+            AllocatedValueBytes += page.Values.LongLength * Unsafe.SizeOf<T>();
+        }
+        page.Values[id & mask] = value;
+        if (!existing) page.Count++;
+    }
+
+    internal override void RemoveMember(int id, long version)
+    {
+        if (pages != null)
+        {
+            ref var page = ref pages[id >> shift];
+            if (--page.Count == 0)
+            {
+                AllocatedValueBytes -= page.Values!.LongLength * Unsafe.SizeOf<T>();
+                page.Values = null;
+            }
+        }
+        else if (compact != null)
+        {
+            // 先用移除前的位图确定行号和有效长度，再清除成员位。
+            int word = id >> 6;
+            ulong bits = bitmap![word];
+            int count = BitOperations.PopCount(bits);
+            var values = compact[word]!;
+            if (count == 1)
+            {
+                AllocatedValueBytes -= values.LongLength * Unsafe.SizeOf<T>();
+                compact[word] = null;
+            }
+            else
+            {
+                int row = Rank(bits, id);
+                if (row < count - 1) Array.Copy(values, row + 1, values, row, count - row - 1);
+            }
+        }
+        ChangeMembership(id, false, version);
+    }
 
     internal override Array Copy(int[] ids)
     {
         var values = new T[ids.Length];
-        for (int i = 0; i < ids.Length; i++) values[i] = Values[ids[i]];
+        if (dense != null)
+        {
+            for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
+        }
+        else if (compact != null)
+        {
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int id = ids[i];
+                values[i] = compact[id >> 6]![Rank(bitmap![id >> 6], id)];
+            }
+        }
+        else
+        {
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int id = ids[i];
+                values[i] = pages![id >> shift].Values![id & mask];
+            }
+        }
         return values;
     }
 }

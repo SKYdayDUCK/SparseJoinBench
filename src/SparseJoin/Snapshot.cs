@@ -30,6 +30,7 @@ internal sealed class RowIndex
     internal readonly int[] Ids;
     internal readonly uint[] Generations;
     private readonly int start;
+    private readonly bool contiguous;
     private readonly ulong[] bitmap = [];
     private readonly int[] index = [];
 
@@ -39,6 +40,17 @@ internal sealed class RowIndex
         Ids = ids;
         Generations = generations;
         if (ids.Length == 0) return;
+        if (lookup == LookupMode.Adaptive)
+        {
+            if (ids[^1] - ids[0] == ids.Length - 1)
+            {
+                contiguous = true;
+                return;
+            }
+            long rankBytes = words.LongLength * (sizeof(ulong) + sizeof(int));
+            if (rankBytes > ids.LongLength * sizeof(int)) return;
+            lookup = LookupMode.Rank;
+        }
         if (lookup == LookupMode.Rank)
         {
             // words 是写者复用的工作区，不能直接发布。
@@ -63,7 +75,12 @@ internal sealed class RowIndex
     internal int Find(int id)
     {
         if (Ids.Length == 0) return -1;
-        if (index.Length == 0) return Array.BinarySearch(Ids, id);
+        if (index.Length == 0)
+        {
+            if (!contiguous) return Array.BinarySearch(Ids, id);
+            int row = id - Ids[0];
+            return (uint)row < (uint)Ids.Length ? row : -1;
+        }
         int local = id - start;
         if (bitmap.Length == 0) return index[local] - 1;
         int word = local >> 6;
@@ -134,7 +151,7 @@ public sealed partial class Snapshot
     public int Count { get; }
     /// <summary>包含空块的块数。</summary>
     public int BlockCount => blocks.Length;
-    /// <summary>非空块的位图与前缀或稠密索引字节数，含尾块填充，不含公共 ID、代际、列及对象头。</summary>
+    /// <summary>位图与前缀或稠密索引的字节数，含尾块填充。空块、二分和范围直算为零。不含公共 ID、代际、列及对象头。</summary>
     public long IndexBytes { get; }
 
     /// <summary>按从零开始的块号取得数据，包含空块。</summary>

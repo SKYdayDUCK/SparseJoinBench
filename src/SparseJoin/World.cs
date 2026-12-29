@@ -81,15 +81,42 @@ public sealed class World
     public Column<T> Register<T>(string name) where T : unmanaged =>
         Import<T>(name, ReadOnlySpan<ComponentEntry<T>>.Empty);
 
+    /// <summary>注册按需分配值页的列。pageSize 是每页槽数，须为正的 2 次幂。最后一个成员移除后释放该页。</summary>
+    public Column<T> Register<T>(string name, int pageSize) where T : unmanaged =>
+        Import<T>(name, ReadOnlySpan<ComponentEntry<T>>.Empty, pageSize);
+
     /// <summary>
     /// 单写者按当前存活实体的编号批量新建一列，串行执行，不接收延迟命令。
     /// 编号重复、越界或空闲时整列拒绝，世界版本不变。非空列成功发布时版本递增一次，
     /// 空列等同于注册。名称不能为 null、空字符串或纯空白。
     /// </summary>
-    public Column<T> Import<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries) where T : unmanaged
+    public Column<T> Import<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries) where T : unmanaged =>
+        ImportCore(name, entries, 0);
+
+    /// <summary>按需分配值页的批量导入。pageSize 须为正的 2 次幂。校验与版本规则同稠密导入。</summary>
+    public Column<T> Import<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries, int pageSize) where T : unmanaged
+    {
+        if (!System.Numerics.BitOperations.IsPow2(pageSize)) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        return ImportCore(name, entries, pageSize);
+    }
+
+    /// <summary>注册紧凑列。要求常驻位图，每 64 个 ID 共用一个按需分配的值数组。</summary>
+    public Column<T> RegisterCompact<T>(string name) where T : unmanaged =>
+        ImportCompact<T>(name, ReadOnlySpan<ComponentEntry<T>>.Empty);
+
+    /// <summary>按每 64 个 ID 的实际成员数分配并导入紧凑列。要求常驻位图，校验与版本规则同稠密导入。
+    /// 输入会读取两遍，调用期间不得修改 <paramref name="entries"/> 所引用的底层存储。</summary>
+    public Column<T> ImportCompact<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries) where T : unmanaged
+    {
+        if (!PersistentBitmaps) throw new NotSupportedException("紧凑列需要常驻位图。");
+        return ImportCore(name, entries, 0, compact: true);
+    }
+
+    private Column<T> ImportCore<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries, int pageSize,
+        bool compact = false) where T : unmanaged
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var column = new Column<T>(this, name, columns.Count);
+        var column = new Column<T>(this, name, columns.Count, pageSize, compact);
         long version = entries.IsEmpty ? Version : checked(Version + 1);
         bool dense = liveCount == Capacity;
         // 未发布列的成员表同时用于查重，所有条目通过校验后才提交版本和列。
@@ -99,9 +126,10 @@ public sealed class World
             if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(entries), id, "实体编号越界。");
             if (!dense && Entities[id].Generation == 0) throw new InvalidOperationException($"编号 {id} 没有存活的实体。");
             if (column.Contains(id)) throw new ArgumentException($"实体编号 {id} 重复。", nameof(entries));
-            column.ChangeMembership(id, true, version);
-            column.Values[id] = entry.Value;
+            if (compact) column.ChangeMembership(id, true, version);
+            else column.Write(id, entry.Value, false, version);
         }
+        if (compact) column.FillCompact(entries);
         columns.Add(column);
         Version = version;
         return column;
@@ -134,7 +162,7 @@ public sealed class World
         RequireAlive(entity);
         Version = checked(Version + 1);
         foreach (var column in columns)
-            if (column.Contains(entity.Id)) column.ChangeMembership(entity.Id, false, Version);
+            if (column.Contains(entity.Id)) column.RemoveMember(entity.Id, Version);
         Entities[entity.Id] = default;
         liveCount--;
     }
@@ -144,11 +172,10 @@ public sealed class World
     {
         RequireAlive(entity);
         RequireColumn(column);
-        Version = checked(Version + 1);
         int id = entity.Id;
-        if (column.Contains(id)) column.ValueStamps[id / BlockSize] = Version;
-        else column.ChangeMembership(id, true, Version);
-        column.Values[id] = value;
+        long version = checked(Version + 1);
+        column.Write(id, value, column.Contains(id), version);
+        Version = version;
     }
 
     /// <summary>移除指定列成员。成员本来就不存在时返回 false，版本不变。</summary>
@@ -158,7 +185,7 @@ public sealed class World
         RequireColumn(column);
         if (!column.Contains(entity.Id)) return false;
         Version = checked(Version + 1);
-        column.ChangeMembership(entity.Id, false, Version);
+        column.RemoveMember(entity.Id, Version);
         return true;
     }
 

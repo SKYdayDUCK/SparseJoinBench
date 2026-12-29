@@ -1,0 +1,45 @@
+name: 跨平台验证
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  portability:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: 默认硬件路径
+        run: dotnet run -c Release --project tests/SparseJoin.Tests
+      - name: 禁用硬件内部函数并验证标量回退
+        env:
+          DOTNET_EnableHWIntrinsic: '0'
+        run: dotnet run -c Release --no-build --project tests/SparseJoin.Tests
+      - name: 可替换执行器示例
+        run: dotnet run -c Release --project samples/Execution
+      - name: 按宿主架构构建 QuickStart NativeAOT 基线
+        if: runner.arch == 'X64' || runner.arch == 'ARM64'
+        run: dotnet publish samples/QuickStart -c Release --use-current-runtime -p:PublishAot=true -o "${{ runner.temp }}/quickstart-aot"
+      - name: 在 Windows 运行 QuickStart 原生产物
+        if: runner.os == 'Windows' && (runner.arch == 'X64' || runner.arch == 'ARM64')
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/quickstart-aot/QuickStart.exe"
+          exit $LASTEXITCODE
+      - name: 在 Linux 和 macOS 运行 QuickStart 原生产物
+        if: runner.os != 'Windows' && (runner.arch == 'X64' || runner.arch == 'ARM64')
+        shell: bash
+        run: '"$RUNNER_TEMP/quickstart-aot/QuickStart"'

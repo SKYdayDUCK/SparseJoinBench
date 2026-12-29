@@ -62,6 +62,10 @@ public sealed class Selection
         return this;
     }
 
+    /// <summary>冻结当前筛选条件，构建单写者增量计数器。投影不影响计数，simd 控制位图合并。</summary>
+    public MatchCounter BuildCounter(bool simd = true) =>
+        new MatchCounter(world, required, any, excluded, cache, simd);
+
     /// <summary>构建独立查询，后续修改构造器不会改变已构建的查询。</summary>
     public Query Build(QueryOptions? options = null)
     {

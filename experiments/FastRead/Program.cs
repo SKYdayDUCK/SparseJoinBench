@@ -6,12 +6,12 @@ using SparseJoin;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 int workers = 16, minRows = 8192;
 if (args.Length is < 3 or > 5 || !ScaleBench.TryIterations(args[1], out int iterations) ||
-    args[2] is not ("base" or "wide" or "pool" or "both" or "bulk") ||
+    args[2] is not ("base" or "wide" or "pool" or "both" or "bulk" or "single") ||
     (args.Length >= 4 && !int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out workers)) ||
     (args.Length == 5 && !int.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out minRows)) ||
     workers is < 1 or > 256 || minRows < 1)
 {
-    Console.Error.WriteLine("用法：FastRead <file.bin> <iterations:1..4096> <base|wide|pool|both|bulk> [workers:1..256] [minRowsPerWorker]");
+    Console.Error.WriteLine("用法：FastRead <file.bin> <iterations:1..4096> <base|wide|pool|both|bulk|single> [workers:1..256] [minRowsPerWorker]");
     return 2;
 }
 
@@ -20,7 +20,7 @@ var (universe, x, y, z) = ScaleBench.Read(args[0]);
 long start = Stopwatch.GetTimestamp();
 World world;
 Column<int> a, b, c;
-if (mode == "bulk")
+if (mode is "bulk" or "single")
 {
     world = World.CreateDense(universe, 65536);
     a = world.Import<int>("X", x);
@@ -40,6 +40,19 @@ else
     foreach (var entry in z) world.Set(entities[entry.Id], c, entry.Value);
 }
 var snapshot = world.Select(a, b, c).Build().Refresh();
+if (mode == "single")
+{
+    if (snapshot.BlockCount != 1)
+    {
+        Console.Error.WriteLine($"single 模式要求快照恰好有一个块，实际有 {snapshot.BlockCount} 个块。");
+        return 2;
+    }
+    var block = snapshot.GetBlock(0);
+    long singleBuild = Stopwatch.GetTimestamp() - start;
+    ScaleBench.Measure("Fast_single", singleBuild, snapshot.Count, iterations,
+        () => Int32Wide.Checksum(block, a, b, c));
+    return 0;
+}
 using var pool = mode is "pool" or "both" or "bulk" ? new SnapshotWorkers(workers) : null;
 long build = Stopwatch.GetTimestamp() - start;
 

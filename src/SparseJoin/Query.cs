@@ -21,7 +21,9 @@ public enum LookupMode
     /// <summary>为非空块中的每个可能 ID 保存行号映射。</summary>
     Dense,
     /// <summary>在升序 ID 中二分查找，无需额外索引。</summary>
-    BinarySearch
+    BinarySearch,
+    /// <summary>连续 ID 直接按范围定位。其他块若 Rank 索引不超过匹配 ID 数组的字节数则用 Rank，否则用二分。</summary>
+    Adaptive
 }
 
 /// <summary>控制位图合并、快照刷新和块内索引。阈值取闭区间 [0, 1]。</summary>

@@ -1,0 +1,29 @@
+{
+  "engines": [
+    "Fast_bulk_JIT",
+    "Fast_bulk_AOT_AVX2",
+    "Bevy",
+    "EnTT",
+    "Flecs",
+    "Entitas",
+    "Specs",
+    "EntityX",
+    "Ark",
+    "Ritmo",
+    "Frent",
+    "Goke"
+  ],
+  "baseline": "Fast_bulk_JIT",
+  "runs": 5,
+  "iterations": {
+    "small": 128,
+    "sparse": 16,
+    "random": 1,
+    "sorted": 1
+  },
+  "mode": "bulk",
+  "workers": 16,
+  "min_rows": 8192,
+  "block_size": 65536,
+  "threads": 16
+}

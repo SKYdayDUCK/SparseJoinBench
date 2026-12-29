@@ -1,0 +1,97 @@
+{
+  "collected_after": "selectivity-single rerun",
+  "note": "入口标识与 SHA256，仅代表入口文件，不代表依赖树或历史测量回执",
+  "platform": {
+    "os": "Windows",
+    "architecture": "AMD64",
+    "cpu": "AMD Ryzen 9 7945HX with Radeon Graphics",
+    "sdk": "10.0.100-rc.1.25451.107",
+    "runtimes": [
+      "Microsoft.NETCore.App 7.0.20",
+      "Microsoft.NETCore.App 8.0.15",
+      "Microsoft.NETCore.App 8.0.20",
+      "Microsoft.NETCore.App 9.0.9",
+      "Microsoft.NETCore.App 10.0.0-rc.1.25451.107"
+    ]
+  },
+  "framework_binaries": [
+    {
+      "framework": "Bevy",
+      "kind": "shared-rust-exe",
+      "file": "rust-bench.exe",
+      "sha256": "667011fe469467f1679f3d08707ccc145c2d6461138131b9ddec85f86fb015d0"
+    },
+    {
+      "framework": "EnTT",
+      "kind": "exe",
+      "file": "entt.exe",
+      "sha256": "78013fb41dacb187ea45e8139bfd14db8beb38d4f54f5adebe95dadb70c286b0"
+    },
+    {
+      "framework": "Flecs",
+      "kind": "exe",
+      "file": "flecs.exe",
+      "sha256": "60fed2a51dcbde47bbf012e0a9710baadf0c2c040ad489fcf0e2e2ece453e584"
+    },
+    {
+      "framework": "Entitas",
+      "kind": "dll",
+      "file": "EntitasBench.dll",
+      "sha256": "59c9fb16cd30d451c96aa648d5c156c82321794b573caeed8b44786552e168e4"
+    },
+    {
+      "framework": "Specs",
+      "kind": "shared-rust-exe",
+      "file": "rust-bench.exe",
+      "sha256": "667011fe469467f1679f3d08707ccc145c2d6461138131b9ddec85f86fb015d0"
+    },
+    {
+      "framework": "EntityX",
+      "kind": "exe",
+      "file": "entityx.exe",
+      "sha256": "46a5ccabbc88286552a80ea87ac08823809e3f54c512c5c61645a3ea9a43873d"
+    },
+    {
+      "framework": "Ark",
+      "kind": "exe",
+      "file": "ark.exe",
+      "sha256": "97218683dd21052610ebe4e17fab1b6f4cca6fe376d2c4fc4b556178dfef974d"
+    },
+    {
+      "framework": "Ritmo",
+      "kind": "node-plus-main",
+      "file": "main.mjs",
+      "sha256": "7841f2b5c74c1957a026059107c3ac0bd177be450c5c550d4cc9ed7ae2cc66bd"
+    },
+    {
+      "framework": "Frent",
+      "kind": "dll",
+      "file": "FrentBench.dll",
+      "sha256": "1f265fe4a33259dac08bd451fc9928a78ca67cc4fe428f14b35152171fddfccb"
+    },
+    {
+      "framework": "Goke",
+      "kind": "exe",
+      "file": "goke.exe",
+      "sha256": "389e13d8807f8f099bced90eb32fdfa2d42cd7cef69f4de6483e7f7246097091"
+    }
+  ],
+  "node_runtime": {
+    "framework": "Ritmo",
+    "kind": "node-runtime",
+    "file": "node.exe",
+    "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+  },
+  "fastread_dll": {
+    "framework": "SparseJoin",
+    "kind": "FastRead.dll",
+    "file": "FastRead.dll",
+    "sha256": "62acfa6729fe21bc689585d3a7f248f8db7f94e6199bd69cf2ef77aa09e64ca9"
+  },
+  "sparsejoin_dll": {
+    "framework": "SparseJoin",
+    "kind": "SparseJoin.dll",
+    "file": "SparseJoin.dll",
+    "sha256": "d701e159be7e471a600c8b8560dcafe2231900f6acd3e76625e9d1ba15333dd2"
+  }
+}

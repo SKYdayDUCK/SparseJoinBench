@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
@@ -12,6 +13,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>按块维护交集并发布只读快照的强类型列查询库。</Description>
   </PropertyGroup>
+  <Import Project="NativeAot.props" />
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>

@@ -24,7 +24,13 @@ dotnet pack src/SparseJoin/SparseJoin.csproj -c Release -o .bench/packages
 dotnet add ../MyGame/MyGame.csproj package SparseJoin --version 0.1.0 --source .bench/packages
 ~~~
 
-接入已有 ECS 时，在同步步骤中将业务实体映射到稳定的整数 ID。第一次导入时添加组件，以后只传递新增、删除和修改。原 ECS 继续负责业务状态。要停用快照，只需停掉同步步骤，释放缓存并让查询及快照的引用离开作用域。库不自动监听外部字段变化，也不负责 Unity 的线程调度。
+库不依赖特定宿主。接入已有 ECS 时，在同步步骤中将业务实体映射到稳定的整数 ID。首次导入后只传递新增、删除和修改。库不会自动监听外部字段变化。
+
+库声明了 `IsAotCompatible`，由应用选择是否发布为 Native AOT。以下以 Windows x64 为例。请按目标平台选择运行时标识并安装原生编译工具链，检查发布警告并验证应用产物。
+
+~~~powershell
+dotnet publish samples/QuickStart/QuickStart.csproj -c Release -r win-x64 -p:PublishAot=true
+~~~
 
 ## 2　五个必要条件，只保留两列值
 
@@ -61,13 +67,21 @@ var movableQuery = world.Select(pos, vel, hp).Use(shared).Build();
 Console.WriteLine($"参战 {combatQuery.CountMatches()} 人，可移动 {movableQuery.CountMatches()} 人");
 Console.WriteLine($"交集缓存命中 {shared.Hits} 块，首次计算 {shared.Misses} 块");
 
+var totalHp = new IncrementalSum(block =>
+{
+    long sum = 0;
+    foreach (var health in block.Read(hp)) sum += health.Current;
+    return sum;
+});
 var before = combatQuery.Refresh();
+long initialHp = totalHp.Sum(before);
 world.Set(warrior, hp, new Health(65, 100));
 combatQuery.Refresh();
 var after = combatQuery.Capture();
 if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
     throw new InvalidOperationException("战士未进入战斗快照。");
 Console.WriteLine($"战士生命值从 {oldHp.Current} 变为 {newHp.Current}");
+Console.WriteLine($"参战总生命值从 {initialHp} 变为 {totalHp.Sum(after)}");
 
 for (int i = 0; i < after.BlockCount; i++)
 {
@@ -108,6 +122,16 @@ readonly record struct Disabled(byte Flag);
 
 传入不同世界的列、重复的筛选列或投影未必存在的列都会报错。若要按 `hp > 0` 过滤，可以在读取时判断，也可在写入时维护代表存活状态的标记列。
 
+### 只需要反复计数
+
+~~~csharp
+var counter = world.Select(pos, vel, hp).Use(shared).BuildCounter();
+int count = counter.CountMatches();
+int rebuilt = counter.LastRecomputedBlocks;
+~~~
+
+`BuildCounter(simd: true)` 冻结筛选条件，忽略投影。由同一写者串行操作计数器、世界和交集缓存。首次计数计算所有块。同一世界版本直接返回总数，版本改变后只重算筛选列成员发生变化的块。仅改值不会触发重算。计数器不发布快照。`counter.Clear()` 只清空自身结果，下次重算全部块。外部交集缓存释放后即使世界版本未变，计数也会抛出异常。
+
 ### 怎样决定缓存什么
 
 - **临时查询**省略 `Cache` 和 `Use`。
@@ -145,9 +169,12 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `LookupMode.Rank` | 用位图、每 64 位的前缀计数和 PopCount 定位 |
 | `LookupMode.Dense` | 非空块分配每 ID 一个整数的下标表，适合频繁随机点查 |
 | `LookupMode.BinarySearch` | 在已有的 ID 数组中二分，不分配查找表 |
+| `LookupMode.Adaptive` | 逐块选择。连续 ID 按范围直接定位。其余块若 Rank 占用不超过匹配 ID 数组的字节数，则用 Rank，否则二分 |
 | `Simd` | 控制位图 AND 运算是否可用硬件向量指令。业务函数的向量化另行控制 |
 
 调用 `query.LastRefresh` 可检查本次重建块数、被复制的块内列数、沿用块数和是否全量重建。修改数值也会标记写入，即使写回的是相同值。非全量模式下，无相关变更时沿用旧快照及其版本。快照版本是本次构建对应的世界版本，不能用作帧号。
+
+`snapshot.IndexBytes` 只统计额外索引数组。Rank 每 64 个 ID 占 12 字节，Dense 每个 ID 占 4 字节，均按完整块宽计入尾块填充。空块、范围直算和二分不计额外字节。公共 ID、代次、投影值和对象头另计。
 
 ## 5　替换业务计算
 
@@ -174,7 +201,7 @@ long healthSum = after.Sum(block =>
 3. `block.GetEntity(row)` 返回该行的世界身份、ID 与代次。在写者处理延迟命令时用 `world.IsAlive(entity)` 核实。不要只保留 ID，也不要在读线程直接访问可变世界。
 4. 释放读者引用后，旧块由 .NET 垃圾回收器回收。保留大量旧版本会增加内存占用。注意列句柄本身引用所属世界。
 
-世界的容量在创建时固定，ID 在 `[0, capacity)` 范围内。每个注册列在源端都按容量分配值数组。即使成员很少，大结构体和稀疏外部 ID 也可能占用大量内存。外部 ID 跨度很大时，先映射到紧凑的本地 ID。包含引用类型的组件可在此处存储数值字段或资源索引，字符串和对象留在上层。
+世界的容量在创建时固定，ID 在 `[0, capacity)` 范围内。外部 ID 跨度很大时，先映射到紧凑的本地 ID。包含引用类型的组件可在此处存储数值字段或资源索引，字符串和对象留在上层。
 
 ## 7　从现成的数据批量导入
 
@@ -197,9 +224,32 @@ living.Refresh();
 
 这里有 4,096 个活实体，只有两个拥有生命组件。若只有 7 和 12 两个实体存活，用普通构造函数和两次 `Create` 建立世界，再导入同一列。`Import` 每次新建一列，按**当前**存活的 ID 写入，条目可以乱序。重复 ID、越界或空位会让本次导入整体失败。非空列成功导入后，世界版本递增一次。延迟到下一帧执行的命令仍要保存原实体句柄并核实代次。
 
-## 8　何时复用专用线程
+### 选择源列布局
 
-`Snapshot.Sum` 使用现有的 .NET 调度设施。若同一种计算连续执行，且程序可以为它保留固定数量的线程，可以显式创建 [SnapshotWorkers](src/SparseJoin/SnapshotWorkers.cs)。示例中由调用方决定线程上限和每个分区至少处理多少行。
+同一世界可以混用下列布局。每次导入都会创建独立列，校验失败不会注册列或改变世界版本。`ImportCompact` 会读取两遍输入，调用期间不得修改传入的 `ReadOnlySpan` 所引用的底层存储。
+
+| 注册或导入 | 值槽的分配方式 |
+|---|---|
+| `Register<T>(name)`、`Import<T>(name, entries)` | 默认稠密存储，按世界容量分配值数组 |
+| `Register<T>(name, pageSize: 64)`、`Import<T>(name, entries, pageSize: 64)` | 页宽须为正的 2 次幂，与查询块宽独立。首次写入一页才分配值槽，尾页裁至剩余容量。适合成员集中在少数区间的列 |
+| `RegisterCompact<T>(name)`、`ImportCompact<T>(name, entries)` | 要求常驻位图。每 64 个 ID 共用一个按 ID 排序的紧凑数组。批量导入按实际成员数分配，后续插入按需扩容，增删最多移动 63 个值 |
+
+分页列和紧凑列会预留目录，空列不分配值槽。零值仍算成员。移除或销毁页内或紧凑数组中最后一个成员时，列释放对该数组的引用。`column.AllocatedValueBytes` 只计当前已分配的值槽数乘以组件大小，包括空槽。目录、成员位图或布尔表、版本戳、对象头和快照均另计。
+
+## 8　选择块执行器
+
+第 5 节的 `Snapshot.Sum` 通过 `ExecutionMode` 选择调度方式。第 9 节的 `IncrementalSum.Sum` 和 `BlockSumBatch.Run` 通过参数 `workers` 接收 [IBlockExecutor](src/SparseJoin/BlockExecution.cs)。两者都同步等待本次计算结束。
+
+| 需求 | 选择 |
+|---|---|
+| 在当前线程串行执行 | 增量求和可省略执行器。批量求和必须传执行器，可用 `new ParallelBlockExecutor(1)` |
+| 复用专用线程 | 由调用方持有并释放 `SnapshotWorkers`，可配置空闲等待方式 |
+| 使用 .NET 系统线程池 | `new ParallelBlockExecutor(4)` 将并行度限制在 4 以内。按本批工作项数和行数限制并行度，少于两个分区时直接串行，若从线程池线程提交也在当前线程串行完成，避免同步等待同一线程池。其余情况使用 `Parallel.For` |
+| 接入已有调度器 | 实现 `IBlockExecutor.Execute(BlockWork work)`，按下文约定同步完成提交 |
+
+### 复用专用线程
+
+[SnapshotWorkers](src/SparseJoin/SnapshotWorkers.cs) 也提供直接对整个快照求和的 `Sum` 方法。
 
 ~~~csharp
 using var workers = new SnapshotWorkers(8);
@@ -214,8 +264,44 @@ long oldTotal = workers.Sum(before, totalHealth, minRowsPerWorker: 8192);
 long newTotal = workers.Sum(after, totalHealth, minRowsPerWorker: 8192);
 ~~~
 
-线程组的上限包含调用者自身。上例会创建七个后台线程。快照太小时，调用者独自完成计算。在循环外创建线程组，用完后释放。各分区拿到连续的块区间，负载差别大时会等最慢的分区。后台线程在短暂自旋后休眠，存在唤醒开销。每帧调用一次的系统应另外测量休眠后的首次调用。
+线程上限为 1 到 256，包含调用者。构造时不启动后台线程。分区数取线程上限、块数和命中行数除以正数 `minRowsPerWorker` 的整数商中的最小值。少于两个分区时串行执行。上例的快照很小，不会启动后台线程。并行时按需启动线程，分配连续块区间，后续提交复用已启动的线程。`StartedWorkers` 记录累计启动的后台线程数。在循环外创建线程组，用完后释放。
+
+等待方式同时影响空闲的后台线程和等待结果的提交者。可用 `new SnapshotWorkers(8, WorkerWaitMode.Park)` 指定。
+
+| 等待方式 | 行为 |
+|---|---|
+| `Timed`（默认） | 先自旋，超时后挂起。默认 500 微秒，第三个构造参数 `spinMicroseconds` 可设为 0 到 1,000,000，0 表示直接挂起 |
+| `Park` | 直接进入监视器等待 |
+| `Adaptive` | 短暂自旋，即将让出调度时挂起，单核直接挂起 |
 
 同一个线程组一次只接收一次提交，重入、并发提交和计算期间释放都会抛出异常。后台线程不继承提交者的执行上下文，回调应显式接收所需数据，不依赖 `AsyncLocal` 或当前文化设置。回调抛错后，线程组等待其他分区收尾，再把异常交给调用者。调度等待被中断也会先等待这一批完成。
 
 [三列整数示例](src/SparseJoin/Int32Wide.cs)提供 `Int32Wide.Checksum`，优先使用 AVX-512F，否则转交 AVX2 或标量路径。线程组和向量计算可以分别选择。使用其他公式时，把上面的回调换成业务代码即可。
+
+### 编写自己的执行器
+
+[执行器示例](samples/Execution/README.md) 对同一对快照分别使用两种内置执行器和自定义执行器。[ReverseExecutor 源码](samples/Execution/Program.cs) 展示如何在当前线程逆序执行工作项。
+
+- `BlockWork` 仅在本次 `Execute` 调用期间借用。调用结束后不得保留工作项或捕获它的委托，也不得继续调用 `Invoke`。求和器会复用内部数组。
+- 成功时必须对 `[0, work.Count)` 中的每个索引恰好调用一次 `work.Invoke(i)`，空块也要执行。索引只在本批内有效，增量求和可能只提交变化块，不能把索引当作快照块号。
+- 可以用 `work.RowCount` 和 `work.MinRowsPerWorker` 选择并行度。部分块的行数需要遍历统计，建议只读取一次。行数不足时仍要处理全部工作项。
+- 回调失败时不得重试。无论回调抛错、调度失败还是等待被中断，都必须等所有在途回调结束，确保不会再有回调启动，然后向提交者传播异常。
+
+## 9　复用部分和或批量求和
+
+第 2 节的 `IncrementalSum` 保存最近一次成功求和的快照和各块部分和。同一快照直接复用总数，换快照时只重算同一位置上引用改变的块。允许跳过版本或回看旧快照。`totalHp.LastRecomputedBlocks` 显示最近一次成功重算的块数。
+
+回调必须是固定纯函数。可以捕获固定列句柄，不要读取变化中的倍率、时间或其他外部状态，也不要依靠回调产生副作用。默认串行，调用 `totalHp.Sum(after, workers, minRowsPerWorker: 8192)` 时，内置执行器按变化块的总行数限制并行度。失败保留上次成功结果。`totalHp.Clear()` 释放快照引用和工作数组，下次全部重算。
+
+如果要在同一份快照上计算多个独立总数，可以沿用第 8 节的线程组和函数，一次提交。
+
+~~~csharp
+var batch = new BlockSumBatch(totalHealth, block => block.Count);
+long[] results = new long[2];
+batch.Run(after, results, workers, minRowsPerWorker: 8192);
+// results[0] 是总生命值，results[1] 是人数。
+~~~
+
+批次至少包含一个函数，结果区长度至少等于函数数目。每块按注册顺序执行各函数，块间顺序不保证。每次都重新计算，成功后按注册顺序写入结果区，每个函数对应一项，多余位置保持不变。失败不写结果，也不回滚回调副作用。
+
+两种求和都按 64 位整数回绕。每个求和器实例只允许单一提交者，禁止并发调用和重入。回调必须支持空块，执行器可能并行调度时还须支持并发调用。执行器的生命周期由调用方管理。
