@@ -1,0 +1,31 @@
+{
+  "engines": [
+    "Full",
+    "Delta",
+    "Bevy",
+    "EnTT",
+    "Flecs"
+  ],
+  "runs": 5,
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "Mutation.dll": "792e35d005d7ee0837b88e607c836730f21ba08932899e920f1c294c22173fce",
+    "SparseJoin.dll": "c86868daebedf5d88e5623fcfbf7a5d7efae972a2bebabd321d4619d63f7878a",
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+  }
+}

@@ -38,7 +38,7 @@ Console.WriteLine(moving.CountMatches());                 // 2
 
 使用同一配置的 SparseJoin JIT、同一组三列整数查询，在 Windows x64 上与十个外部实现同轮测量。四个基准输入中，SparseJoin 连续读取耗时的中位数为 0.991、2.313、22.5 和 24.1 μs。固定实体数和列长后，另测同时命中 64、8,192、32,768 行的三种情况。七组中，JIT 的读取中位数均低于各组最快外部实现。
 
-初次准备和内存的结果不同。小规模 JIT 建库耗时 14.24 ms，EntityX 为 0.89 ms。使用 AVX2 目标的 Native AOT 后，SparseJoin 这组建库耗时为 0.41 ms。三个固定规模输入上，EntityX 的进程峰值工作集最低。[对照报告](EVALUATION.md)列出了建库、P90、CPU 时间、峰值工作集、各轮胜负和适用条件。十个外部程序都做了完整的逐行求和，维护更新的实验只在 SparseJoin 内部进行。
+初次准备和内存的结果不同。小规模 JIT 建库耗时 14.24 ms，EntityX 为 0.89 ms。使用 AVX2 目标的 Native AOT 后，SparseJoin 这组建库耗时为 0.41 ms。三个固定规模输入上，EntityX 的进程峰值工作集最低。[对照报告](EVALUATION.md)列出了建库、P90、CPU 时间、峰值工作集、各轮胜负和适用条件。十个外部程序都做了完整的逐行求和。[更新实验](experiments/Mutation/README.md)另与 Bevy、Flecs、EnTT 对照，计入改值、移除与恢复组件后的维护开销。分散移除 32 个组件后只读一次，块宽 512 的全读模式用 242.4 μs，Bevy 为 169.8 μs。累计读到 9 次时，分别用 487.0 和 1,434.4 μs。
 
 ### 按使用场景选择
 
