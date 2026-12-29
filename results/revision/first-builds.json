@@ -1,0 +1,74 @@
+{
+  "source": "0b28e415df509412c89a4beb66b3413cf3ecd7a8",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "sdk": "10.0.100-rc.1.25451.107",
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "recipe": "experiments/FirstRead/README.md",
+  "native": {
+    "flags": [
+      "-c",
+      "Release",
+      "-f",
+      "net8.0",
+      "-r",
+      "win-x64",
+      "--self-contained",
+      "true",
+      "-p:RuntimeFrameworkVersion=8.0.34",
+      "-p:PublishAot=true",
+      "-p:IlcInstructionSet=native"
+    ],
+    "config": "first-native/config.json",
+    "sha256": {
+      "FirstRead": "7d810ac6a8444e31bf9513118cac041c1154e90e4eae10957877ba5974d1db21"
+    },
+    "start_utc": "2026-12-29T20:19:05.294895Z",
+    "end_utc": "2026-12-29T20:19:25.378166Z",
+    "runs": 18,
+    "processes": 162,
+    "visible_cpus": 32,
+    "reruns": 0
+  },
+  "jit": {
+    "flags": [
+      "-c",
+      "Release"
+    ],
+    "framework": "net8.0",
+    "runtime": "Microsoft.NETCore.App 8.0.20",
+    "runtime_check": "正式采集后，用相同入口和 dotnet 在 8 serial 模式下单独检查宿主选择的运行时，未纳入计时数据。",
+    "config": "first-jit/config.json",
+    "sha256": {
+      "FirstRead.dll": "151b984c9fbd37c63cbac88e10770f6273f6285e593ddce667ef8c48fa8fe30a",
+      "SparseJoin.dll": "1190e9e72df52f3e45044f6ade5052ac4cc48950ca3a4ac5a53e1792ed123b3f"
+    },
+    "start_utc": "2026-12-29T20:19:49.146847Z",
+    "end_utc": "2026-12-29T20:20:36.449114Z",
+    "runs": 18,
+    "processes": 162,
+    "visible_cpus": 32,
+    "reruns": 0
+  },
+  "validation": {
+    "offline_replay": [
+      "first-native",
+      "first-jit"
+    ],
+    "negative_replay": [
+      "mode",
+      "sum",
+      "summary"
+    ],
+    "release_tests": [
+      "default",
+      "hardware intrinsics disabled",
+      "affinity CPUs 0 and 1"
+    ],
+    "instrumented_copy": "experiments/WorkerBudget/check_schedule.py",
+    "smoke": "两种发布方式均核对 9 种组合及 21 个字段。运行时跟踪和参数负测独立于两批计时。"
+  }
+}

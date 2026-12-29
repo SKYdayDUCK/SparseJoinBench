@@ -133,6 +133,15 @@ python3 -B experiments/Mutation/preread.py --verify results/revision/preread
 
 没有全套外部依赖时，仍可执行同一份程序开关预读的[四组对照](experiments/Mutation/field.md#单独测量预读)。保留试跑的错误记录和缺失项。只有十个外部程序都实际执行并且核验通过的批次才计十方名次。
 
+### 首次结果和准备时间
+
+按[首读实验](experiments/FirstRead/README.md)分别运行 JIT 和可用的本机 Native AOT 程序。每批要有 162 条进程记录、9 条汇总，预期初始求和为 565869890508，第一次修改后为 565869891996。核对准备前后的线程数量，串行参照不得创建后台线程。用相同分区数比较默认按需启动、同步准备、加载时并行准备与预读，保留串行参照。首要指标是从创建线程组到首个业务结果的等待时间。另报建库、第一次读取、73 次计算结束、进程 CPU 与峰值。并行准备时只比较实测时间，不能把每个阶段的中位数相加。
+
+~~~bash
+python3 -B experiments/FirstRead/run.py --verify results/revision/first-native
+python3 -B experiments/FirstRead/run.py --verify results/revision/first-jit
+~~~
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。
