@@ -7,6 +7,9 @@ namespace SparseJoin;
 /// <summary>批量新建列时提供的当前实体编号及对应组件值。</summary>
 public readonly record struct ComponentEntry<T>(int Id, T Value) where T : unmanaged;
 
+/// <summary>同步填充从 firstId 起按编号连续的组件值。仅在调用期间使用 destination，未写入的元素保持默认值。</summary>
+public delegate void ColumnInitializer<T>(int firstId, Span<T> destination) where T : unmanaged;
+
 /// <summary>对已有组件值执行纯变换。实现不得重入修改世界。</summary>
 public interface IComponentUpdate<T> where T : unmanaged
 {
@@ -42,7 +45,7 @@ public abstract class Column
         ? (bitmap[id >> 6] & (1UL << (id & 63))) != 0
         : membership![id];
 
-    internal void ChangeMembership(int id, bool present, long version)
+    internal int ChangeMembership(int id, bool present, long version)
     {
         if (bitmap != null)
         {
@@ -52,8 +55,24 @@ public abstract class Column
             else word &= ~bit;
         }
         else membership![id] = present;
-        int block = id / World.BlockSize;
+        int block = World.BlockOf(id);
         MembershipStamps[block] = ValueStamps[block] = version;
+        return block;
+    }
+
+    internal void MarkAllPresent(long version)
+    {
+        if (bitmap == null) Array.Fill(membership!, true);
+        else
+        {
+            // 新列的尾字高位和块末填充字保持为零。
+            int words = World.Capacity >> 6;
+            bitmap.AsSpan(0, words).Fill(ulong.MaxValue);
+            int tail = World.Capacity & 63;
+            if (tail != 0) bitmap[words] = (1UL << tail) - 1;
+        }
+        Array.Fill(MembershipStamps, version);
+        Array.Fill(ValueStamps, version);
     }
 
     internal ReadOnlySpan<ulong> Words(int block, ulong[] scratch)
@@ -69,7 +88,8 @@ public abstract class Column
         return scratch;
     }
 
-    internal abstract void RemoveMember(int id, long version);
+    internal abstract int RemoveMember(int id, long version);
+    internal abstract Array? SharePage(int[] ids);
     internal abstract bool MatchesDense(int[] ids, Array previous);
     internal abstract Array Copy(int[] ids);
 }
@@ -86,6 +106,7 @@ public sealed class Column<T> : Column where T : unmanaged
     {
         internal T[]? Values;
         internal int Count;
+        internal bool Shared;
     }
 
     /// <summary>源列已分配值槽的字节数，不含页目录、成员表、对象头和快照。尾页按实际容量计。</summary>
@@ -109,6 +130,17 @@ public sealed class Column<T> : Column where T : unmanaged
         pages = new Page[((world.Capacity - 1) >> shift) + 1];
     }
 
+    // 仅用于未发布的新列。调用方按页首编号递增请求，每页只初始化一次。
+    internal Span<T> InitializeRange(int firstId)
+    {
+        if (dense != null) return dense;
+        ref var page = ref pages![firstId >> shift];
+        page.Count = Math.Min(mask + 1, World.Capacity - firstId);
+        page.Values = new T[page.Count];
+        AllocatedValueBytes += (long)page.Count * Unsafe.SizeOf<T>();
+        return page.Values;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref T ExistingValue(int id)
     {
@@ -126,7 +158,9 @@ public sealed class Column<T> : Column where T : unmanaged
         ref T slot = ref ExistingValue(id);
         T next = update.Apply(slot);
         if (World.Version != before) throw new InvalidOperationException("组件变换期间世界版本发生变化。");
-        slot = next;
+        // 即使版本未变，回调也可能刚发布了共享此页的快照。写入前重新检查该页。
+        if (pages != null) WritePage(id, next, true);
+        else slot = next;
     }
 
     internal void Write(int id, T value, bool existing, long version)
@@ -189,11 +223,16 @@ public sealed class Column<T> : Column where T : unmanaged
             page.Values = new T[Math.Min(mask + 1, World.Capacity - (id & ~mask))];
             AllocatedValueBytes += page.Values.LongLength * Unsafe.SizeOf<T>();
         }
+        else if (page.Shared)
+        {
+            page.Values = (T[])page.Values.Clone();
+            page.Shared = false;
+        }
         page.Values[id & mask] = value;
         if (!existing) page.Count++;
     }
 
-    internal override void RemoveMember(int id, long version)
+    internal override int RemoveMember(int id, long version)
     {
         if (pages != null)
         {
@@ -201,7 +240,7 @@ public sealed class Column<T> : Column where T : unmanaged
             if (--page.Count == 0)
             {
                 AllocatedValueBytes -= page.Values!.LongLength * Unsafe.SizeOf<T>();
-                page.Values = null;
+                page = default;
             }
         }
         else if (compact != null)
@@ -222,7 +261,18 @@ public sealed class Column<T> : Column where T : unmanaged
                 if (row < count - 1) Array.Copy(values, row + 1, values, row, count - row - 1);
             }
         }
-        ChangeMembership(id, false, version);
+        return ChangeMembership(id, false, version);
+    }
+
+    internal override Array? SharePage(int[] ids)
+    {
+        if (pages == null || ids.Length == 0 || (ids[0] & mask) != 0) return null;
+        ref var page = ref pages[ids[0] >> shift];
+        // 查询的 ID 严格递增，因此首尾和长度足以证明整页连续，短尾页按实际长度判断。
+        if (page.Values == null || page.Values.Length != ids.Length || page.Count != ids.Length ||
+            ids[^1] - ids[0] != ids.Length - 1) return null;
+        page.Shared = true;
+        return page.Values;
     }
 
     internal override bool MatchesDense(int[] ids, Array previous)

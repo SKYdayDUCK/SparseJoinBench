@@ -257,6 +257,8 @@ readonly record struct Damage(int Amount) : IComponentUpdate<Health>
 
 只允许写者串行调用。变换抛出异常时，外层更新不写回。如果变换违反约定，在返回前重入并改变了世界版本，库会抛出 `InvalidOperationException`，保留重入操作已经造成的变更。它不会回滚其他操作。
 
+如果要移除这个位置上当前单位的组件，可用 `world.TryRemoveCurrent(7, hp)`。成功时返回 `true` 并推进一次版本。越界、空位和缺少组件都返回 `false`，版本不变。传入空列或其他世界的列会抛出参数异常。若命令针对最初选中的单位，继续用 `Remove(entity, hp)` 验证代次。
+
 ## 7　从现成的数据批量导入
 
 如果所有本地 ID 都有效，可以一次创建整个编号范围，再按列导入。下面沿用战斗示例的 `Health` 类型。
@@ -277,6 +279,51 @@ living.Refresh();
 ~~~
 
 这里有 4,096 个活实体，只有两个拥有生命组件。若只有 7 和 12 两个实体存活，用普通构造函数和两次 `Create` 建立世界，再导入同一列。`Import` 每次新建一列，按**当前**存活的 ID 写入，条目可以乱序。重复 ID、越界或空位会让本次导入整体失败。非空列成功导入后，世界版本递增一次。延迟到下一帧执行的命令仍要保存原实体句柄并核实代次。
+
+### 已按实体编号排好的一整列
+
+如果所有编号都有存活实体，并且每个实体都具备这个组件，可以省去重复的编号。已有的连续数组用 `ImportDense` 拷贝。若数据还需要生成，`InitializeDense` 允许在目标区间直接填值。下面的世界有三个块，最后一个块只有一个实体。
+
+~~~csharp
+var world = World.CreateDense(513, blockSize: 256);
+var initial = new int[513];
+Array.Fill(initial, 100);
+var hp = world.ImportDense<int>("生命", initial, pageSize: 256);
+var speed = world.InitializeDense<int>("速度", (firstId, values) =>
+{
+    for (int row = 0; row < values.Length; ++row)
+        values[row] = (firstId + row) % 7 + 1;
+}, pageSize: 256);
+var query = world.Select(hp, speed).Build(new QueryOptions
+{
+    ShareSourcePages = true,
+    ShareGenerationVectors = true,
+    Lookup = LookupMode.Adaptive
+});
+
+var before = query.Refresh();
+var actor = world.GetEntity(8);
+world.Set(actor, hp, 65);
+var after = query.Refresh();
+Console.WriteLine(before.GetBlock(0).Read(hp)[8]); // 100
+Console.WriteLine(after.GetBlock(0).Read(hp)[8]);  // 65
+~~~
+
+这里第 8 行恰好是编号 8，原因是第一块从 0 开始且每个编号都匹配。筛选后可能存在缺口。业务代码若持有实体句柄，可直接用 `after.TryGet(actor, hp, out int value)`。
+
+- 两个入口都要求全体编号存活。数组长度必须等于世界容量。整列发布只推进一次世界版本。输入可以在复制结束后修改。若实体稀疏或组件有缺口，仍按上面的 `Import` 指定成员。
+- 省略 `pageSize` 或设为 0 时，使用一份连续数组。设为正的 2 次幂时，每页分开分配。示例的初始化函数按顺序接到起始编号 0、256、512，目标长度为 256、256、1。目标区间仅在本次调用中使用，未写入的值为默认值。
+- 初始化回调不得修改世界。回调失败、改变世界版本或注册其他列时，正在创建的列不会发布，已完成的重入操作会保留。
+
+### 整页共享与写时复制
+
+`ShareSourcePages` 默认关闭。开启后，如果一个块的匹配行覆盖某个投影列的完整一页，快照可以直接持有这页。页尾允许按实际长度裁剪。对于带缺口的块、只覆盖某一页的一部分或横跨多页的块，查询保留原来的复制方式。典型做法是让块宽和页宽相等。
+
+在示例中，第一份快照读取六个整页，`LastRefresh.ColumnsCopied` 为零。写者将编号 8 的生命改成 65 时，先复制生命列的第一页，再修改副本。旧快照仍持有值为 100 的原页。下一次刷新后，速度列和另外两块的生命值都可以继续沿用。写者再改同一页时，只要中间没有重新共享该页，就不必再次分离。频繁发布并且每一页都改动时，复制开销会落到写入阶段。统计实际占用时还需计入仍有读者持有的旧页。
+
+`ShareColumns` 控制的是同一查询在增量刷新时沿用上一快照的投影列。它与 `ShareSourcePages` 分别控制两条路径。即使按全量模式刷新，也可以选择整页共享。`ColumnsCopied` 只记录刷新时复制的块内投影列数，不含写者分离的页。
+
+`ShareGenerationVectors` 也默认关闭。每个查询最多保留一份满块的代次数组作为参照。若另一满块每一行的代次与参照完全一致，两块可共用这份只读数组，各自的绝对编号仍然独立。某个槽位被销毁并重建后，代次不一致的块单独保存代次。旧句柄不会因此指向新对象。部分命中和短尾块沿用独立数组。
 
 ### 选择源列布局
 

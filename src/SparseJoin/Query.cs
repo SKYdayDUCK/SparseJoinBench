@@ -37,6 +37,10 @@ public sealed record QueryOptions
     public LookupMode Lookup { get; init; } = LookupMode.Rank;
     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
     public bool ShareColumns { get; init; } = true;
+    /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>
+    public bool ShareSourcePages { get; init; }
+    /// <summary>允许命中全部编号的完整块复用本查询首个满块的只读代次数组，仅在代次逐项相同时复用。默认关闭。</summary>
+    public bool ShareGenerationVectors { get; init; }
     /// <summary>
     /// 仅在启用 ShareColumns 的增量刷新中，为每块额外保留最近一种不同的 ID 和代际布局及其投影值。
     /// 适用于成员反复增删的场景，默认关闭。全量重建时清空历史。
@@ -64,6 +68,7 @@ public sealed class Query
     private readonly ulong[] words;
     private readonly Change[] changes;
     private readonly (Block? Block, long Version)[]? history;
+    private uint[]? fullGenerations;
     private Snapshot? current;
     private long lastCheckedVersion;
 
@@ -179,6 +184,8 @@ public sealed class Query
                 else if (restored && (projected[j].ValueStamps[i] <= saved.Version ||
                     projected[j].MatchesDense(rows.Ids, saved.Block!.ColumnAt(j))))
                     columns[j] = saved.Block!.ColumnAt(j);
+                else if (options.ShareSourcePages && projected[j].SharePage(rows.Ids) is { } page)
+                    columns[j] = page;
                 else
                 {
                     columns[j] = projected[j].Copy(rows.Ids);
@@ -227,7 +234,7 @@ public sealed class Query
         foreach (ulong word in words) count += BitOperations.PopCount(word);
         if (saved != null && saved.Matches(words, count, world.Generations)) return saved;
         var ids = count == 0 ? Array.Empty<int>() : new int[count];
-        var generations = count == 0 ? Array.Empty<uint>() : new uint[count];
+        uint[] generations;
         int start = block * world.BlockSize;
         int length = Math.Min(world.BlockSize, world.Capacity - start);
         if (count >= length - 1 && count > 0)
@@ -241,15 +248,25 @@ public sealed class Query
                 gap = w * 64 + BitOperations.TrailingZeroCount(~words[w]);
             }
             for (int i = 0; i < gap; i++) ids[i] = start + i;
-            world.Generations.Slice(start, gap).CopyTo(generations);
-            if (gap < count)
+            bool full = options.ShareGenerationVectors && count == world.BlockSize;
+            if (full && fullGenerations != null && world.Generations.Slice(start, count).SequenceEqual(fullGenerations))
+                generations = fullGenerations;
+            else
             {
-                for (int i = gap; i < count; i++) ids[i] = start + i + 1;
-                world.Generations.Slice(start + gap + 1, count - gap).CopyTo(generations.AsSpan(gap));
+                // 旧快照可能仍持有参照数组。代次有变化时只写入新数组。
+                generations = new uint[count];
+                world.Generations.Slice(start, gap).CopyTo(generations);
+                if (gap < count)
+                {
+                    for (int i = gap; i < count; i++) ids[i] = start + i + 1;
+                    world.Generations.Slice(start + gap + 1, count - gap).CopyTo(generations.AsSpan(gap));
+                }
+                if (full) fullGenerations ??= generations;
             }
         }
         else
         {
+            generations = count == 0 ? Array.Empty<uint>() : new uint[count];
             int row = 0;
             for (int w = 0; w < words.Length; w++)
             {

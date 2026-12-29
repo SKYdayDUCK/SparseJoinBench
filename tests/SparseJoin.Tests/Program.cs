@@ -5,6 +5,7 @@ Validation();
 ScalarChecksum();
 BulkImport(true);
 BulkImport(false);
+DenseImportTests.Run();
 CacheAndRefresh();
 Differential(true);
 Differential(false);

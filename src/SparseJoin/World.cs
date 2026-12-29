@@ -100,6 +100,56 @@ public sealed class World
         Import<T>(name, ReadOnlySpan<ComponentEntry<T>>.Empty, pageSize);
 
     /// <summary>
+    /// 所有编号均存活时，按编号顺序复制整列值。values 长度必须等于容量，调用期间不得修改输入。
+    /// pageSize 为 0 时连续存储，否则须为正的 2 次幂，末页按实际长度分配。成功后世界版本递增一次。
+    /// </summary>
+    public Column<T> ImportDense<T>(string name, ReadOnlySpan<T> values, int pageSize = 0) where T : unmanaged
+    {
+        if (values.Length != Capacity) throw new ArgumentException("值数量必须等于世界容量。", nameof(values));
+        return AddDense(name, values, null, pageSize);
+    }
+
+    /// <summary>
+    /// 所有编号均存活时同步初始化整列。pageSize 为 0 时调用一次，否则须为正的 2 次幂，
+    /// 按页首编号升序逐页调用，末页可较短。目标区间只在回调期间有效，未写入的值为默认值。
+    /// 回调不得修改世界。若回调抛错、改变世界版本或注册新列，本列不发布，已完成的重入操作保留。
+    /// 成功后世界版本递增一次。
+    /// </summary>
+    public Column<T> InitializeDense<T>(string name, ColumnInitializer<T> initialize, int pageSize = 0) where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(initialize);
+        return AddDense(name, default, initialize, pageSize);
+    }
+
+    private Column<T> AddDense<T>(string name, ReadOnlySpan<T> values, ColumnInitializer<T>? initialize,
+        int pageSize) where T : unmanaged
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (pageSize != 0 && !BitOperations.IsPow2(pageSize)) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        if (liveCount != Capacity) throw new InvalidOperationException("整列初始化要求所有编号均已创建实体。");
+        long before = Version;
+        long version = checked(before + 1);
+        var column = new Column<T>(this, name, columns.Count, pageSize, false);
+        for (int first = 0; first < Capacity;)
+        {
+            var destination = column.InitializeRange(first);
+            if (initialize == null) values.Slice(first, destination.Length).CopyTo(destination);
+            else
+            {
+                initialize(first, destination);
+                // 注册空列不会推进版本，但会占用此前预留的槽位。
+                if (Version != before || columns.Count != column.Slot)
+                    throw new InvalidOperationException("整列初始化期间世界版本或列数发生变化。");
+            }
+            first += destination.Length;
+        }
+        column.MarkAllPresent(version);
+        columns.Add(column);
+        Publish(version, -1);
+        return column;
+    }
+
+    /// <summary>
     /// 单写者按当前存活实体的编号批量新建一列，串行执行，不接收延迟命令。
     /// 编号重复、越界或空闲时整列拒绝，世界版本不变。非空列成功发布时版本递增一次，
     /// 空列等同于注册。名称不能为 null、空字符串或纯空白。
@@ -245,15 +295,25 @@ public sealed class World
     public bool Remove<T>(Entity entity, Column<T> column) where T : unmanaged
     {
         RequireAlive(entity);
+        return TryRemoveCurrent(entity.Id, column);
+    }
+
+    /// <summary>
+    /// 单写者按编号移除当前占用者的组件，不检查代际。禁止用于延迟命令或跨帧旧编号，
+    /// 需要验证代际时应使用带 Entity 的 Remove。列为空或属于其他世界时抛出参数异常。
+    /// 编号越界、空闲或缺少组件时返回 false，版本不变。成功时世界版本递增一次。
+    /// </summary>
+    public bool TryRemoveCurrent<T>(int id, Column<T> column) where T : unmanaged
+    {
         RequireColumn(column);
-        if (!column.Contains(entity.Id)) return false;
+        if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
         long version = checked(Version + 1);
-        column.RemoveMember(entity.Id, version);
-        Publish(version, entity.Id);
+        int block = column.RemoveMember(id, version);
+        PublishBlock(version, block);
         return true;
     }
 
-    private int BlockOf(int id) => blockShift >= 0 ? id >> blockShift : id / BlockSize;
+    internal int BlockOf(int id) => blockShift >= 0 ? id >> blockShift : id / BlockSize;
 
     private void Publish(long version, int id) =>
         PublishBlock(version, changes.Length == 0 || id < 0 ? -1 : BlockOf(id));
