@@ -34,6 +34,8 @@ public sealed class World
     internal const int LogCapacity = 256;
     private readonly int[] changes;
     private long initialVersion;
+    private long runStartVersion;
+    private int runBlock = -1;
     private int liveCount;
     internal object Identity { get; } = new();
     internal ReadOnlySpan<uint> Generations => generations;
@@ -180,6 +182,22 @@ public sealed class World
         Publish(version, entity.Id);
     }
 
+    /// <summary>
+    /// 仅供单写者读取当前组件值的副本，不推进世界版本。实体不属于本世界、代际失效或缺少该组件时
+    /// 返回 false 并输出默认值。列为空或属于其他世界时抛出参数异常。并发读者应使用快照。
+    /// </summary>
+    public bool TryGet<T>(Entity entity, Column<T> column, out T value) where T : unmanaged
+    {
+        RequireColumn(column);
+        if (IsAlive(entity) && column.Contains(entity.Id))
+        {
+            value = column.ReadValue(entity.Id);
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
     /// <summary>添加成员或更新已有值。仅改值时保留成员版本。</summary>
     public void Set<T>(Entity entity, Column<T> column, T value) where T : unmanaged
     {
@@ -206,7 +224,16 @@ public sealed class World
     private void Publish(long version, int id)
     {
         if (changes.Length != 0)
-            changes[(int)(version & (LogCapacity - 1))] = id < 0 ? -1 : id / BlockSize;
+        {
+            int block = id < 0 ? -1 : id / BlockSize;
+            changes[(int)(version & (LogCapacity - 1))] = block;
+            if (block != runBlock)
+            {
+                // 记录连续段首笔变更前的版本。导入标记也会截断前一段。
+                runStartVersion = Version;
+                runBlock = block;
+            }
+        }
         Version = version;
     }
 
@@ -215,7 +242,15 @@ public sealed class World
     {
         count = 0;
         if (since == Version) return true;
-        if (since < initialVersion || since > Version || Version - since > changes.Length) return false;
+        if (since < initialVersion || since > Version || changes.Length == 0) return false;
+        if (runBlock >= 0 && since >= runStartVersion)
+        {
+            if (destination.IsEmpty) return false;
+            destination[0] = runBlock;
+            count = 1;
+            return true;
+        }
+        if (Version - since > changes.Length) return false;
 
         Span<int> candidates = stackalloc int[(int)(Version - since)];
         int length = 0, previous = -1;

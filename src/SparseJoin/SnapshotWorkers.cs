@@ -52,6 +52,23 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     /// <summary>已成功启动的后台线程累计数，不含提交线程，释放后保留该计数。</summary>
     public int StartedWorkers => Volatile.Read(ref started);
 
+    /// <summary>
+    /// 按创建时进程可见的逻辑处理器数扣除预留量，为单一提交者创建线程组。
+    /// 分区上限包含提交线程，至少为 1。此方法不绑定核心、不保证处理器配额或性能，也不动态调整分区上限。
+    /// </summary>
+    /// <param name="maxWorkers">分区上限，取值 1 至 256。</param>
+    /// <param name="reservedProcessors">计算分区上限时预留的逻辑处理器数，须非负。</param>
+    /// <param name="waitMode">后台线程与提交者共用的等待方式。</param>
+    /// <param name="spinMicroseconds">取值 0 至 1,000,000，仅 Timed 使用该时限。</param>
+    public static SnapshotWorkers ForHost(int maxWorkers = 16, int reservedProcessors = 1,
+        WorkerWaitMode waitMode = WorkerWaitMode.Adaptive, int spinMicroseconds = 500)
+    {
+        if (maxWorkers is < 1 or > 256) throw new ArgumentOutOfRangeException(nameof(maxWorkers));
+        ArgumentOutOfRangeException.ThrowIfNegative(reservedProcessors);
+        int available = Math.Max(1, Environment.ProcessorCount - reservedProcessors);
+        return new SnapshotWorkers(Math.Min(maxWorkers, available), waitMode, spinMicroseconds);
+    }
+
     /// <summary>并行分区上限为 1 至 256。默认使用 500 微秒的定时自旋。</summary>
     public SnapshotWorkers(int workers) : this(workers, WorkerWaitMode.Timed) { }
 

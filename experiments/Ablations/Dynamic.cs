@@ -16,7 +16,7 @@ internal static class Dynamic
         internal Data(int blockSize)
         {
             World = new World(Size, blockSize);
-            Fields = new[] { "A", "B", "C", "D", "E" }.Select(World.Register<int>).ToArray();
+            Fields = new[] { "A", "B", "C", "D", "E" }.Select(name => World.Register<int>(name)).ToArray();
             for (int id = 0; id < Size; id++)
             {
                 var entity = entities[id] = World.Create(id);

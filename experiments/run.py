@@ -4,8 +4,12 @@ lifetime5_N 一次为含 N 次查询的完整生命周期。cache5/10 的冷池�
 import argparse
 from collections import defaultdict
 import csv
+import hashlib
+import json
 import math
+import os
 from pathlib import Path
+import platform
 from statistics import median
 import subprocess
 import tempfile
@@ -17,6 +21,28 @@ FIELDS = ("run group size variant round order iterations batch_ns allocated_byte
 METRICS = ["allocated_bytes", *FIELDS[10:]]
 PER_BATCH = {"allocated_bytes", "cache_hits", "cache_misses", "blocks_built",
              "columns_copied", "blocks_shared", "full_rebuilds"}
+
+
+def metadata(suite, runs):
+    script = Path(__file__).resolve()
+    root = script.parents[1]
+    scope = ["src/SparseJoin", "experiments/Ablations", "experiments/run.py"]
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
+                                         stderr=subprocess.DEVNULL).decode("ascii").strip()
+        clean = not subprocess.check_output(["git", "status", "--porcelain", "--", *scope],
+                                            cwd=root, stderr=subprocess.DEVNULL)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        commit = clean = "unknown"
+    sdk = subprocess.check_output(["dotnet", "--version"], encoding="utf-8").strip().splitlines()[-1]
+    runtimes = subprocess.check_output(["dotnet", "--list-runtimes"], encoding="utf-8")
+    installed = [line.split()[1] for line in runtimes.splitlines() if line.startswith("Microsoft.NETCore.App ")]
+    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in (script, DLL, DLL.with_name("SparseJoin.dll"))}
+    return dict(suite=suite, runs=runs, platform=platform.system(), architecture=platform.machine(),
+                logical_cpus=os.cpu_count(), sdk_version=sdk, tfm=DLL.parent.name,
+                installed_netcore_app_versions=installed, git_commit=commit, source_scope=scope,
+                source_clean=clean, sha256=hashes)
 
 
 def expected_rounds(suite):
@@ -142,7 +168,11 @@ if __name__ == "__main__":
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".ablations-") as directory:
             pending = Path(directory)
+            config = metadata(args.suite, args.runs)
             run_all(pending, args.runs, args.suite)
+            if config != metadata(args.suite, args.runs):
+                raise ValueError("测量前后源码状态、环境或产物哈希发生变化")
+            (pending / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
             pending.rename(args.out)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"消融中止：{error}\n")

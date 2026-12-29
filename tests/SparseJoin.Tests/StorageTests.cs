@@ -7,6 +7,7 @@ internal static class StorageTests
     {
         foreach (bool persistent in new[] { true, false })
         {
+            LiveRead(persistent);
             Pages(persistent);
             Adaptive(persistent);
             Differential(persistent);
@@ -25,6 +26,46 @@ internal static class StorageTests
         try { action(); }
         catch (T) { return; }
         throw new InvalidOperationException($"预期异常 {typeof(T).Name}");
+    }
+
+    private static void LiveRead(bool persistent)
+    {
+        var world = new World(131, 64, persistent);
+        var other = new World(131);
+        var foreign = other.Create(63);
+        var foreignColumn = other.Register<int>("外部");
+        var columns = new List<Column<int>> { world.Register<int>("稠密"), world.Register<int>("分页", 16) };
+        if (persistent) columns.Add(world.RegisterCompact<int>("紧凑"));
+        var lower = world.Create(15);
+        var entity = world.Create(63);
+        foreach (var column in columns)
+        {
+            Check(!world.TryGet(entity, column, out int missing) && missing == 0);
+            world.Set(entity, column, 7);
+            world.Set(lower, column, 42);
+            var held = world.Select(column).Build().Refresh();
+            world.Set(entity, column, -3);
+            long version = world.Version;
+            Check(world.TryGet(entity, column, out int value) && value == -3);
+            Check(held.TryGet(entity, column, out int previous) && previous == 7);
+            Check(!world.TryGet(foreign, column, out value) && value == 0);
+            Check(!world.TryGet(default, column, out value) && value == 0);
+            Reject<ArgumentNullException>(() => world.TryGet<int>(entity, null!, out _));
+            Reject<ArgumentException>(() => world.TryGet(entity, foreignColumn, out _));
+            Check(world.Version == version);
+            world.Remove(lower, column);
+            Check(world.TryGet(entity, column, out value) && value == -3);
+            world.Destroy(entity);
+            Check(!world.TryGet(entity, column, out value) && value == 0);
+            var next = world.Create(entity.Id);
+            world.Set(next, column, 0);
+            Check(!world.TryGet(entity, column, out value) && value == 0);
+            Check(world.TryGet(next, column, out value) && value == 0);
+            Check(held.TryGet(entity, column, out previous) && previous == 7);
+            world.Remove(next, column);
+            Check(!world.TryGet(next, column, out value) && value == 0);
+            entity = next;
+        }
     }
 
     private static void Pages(bool persistent)

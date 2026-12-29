@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 from statistics import median
 import sys
 import tempfile
@@ -65,14 +66,14 @@ def validate(output, expected, writer, prefix):
     return groups
 
 
-def measure(dlls, out):
+def measure(dlls, out, baseline_commit):
     hashes = {}
     for side, dll in dlls.items():
         hashes[side] = {name: hashlib.sha256(path.read_bytes()).hexdigest()
                         for name, path in (("JournalWindow.dll", dll), ("SparseJoin.dll", dll.with_name("SparseJoin.dll")))}
     if hashes["baseline"]["SparseJoin.dll"] == hashes["current"]["SparseJoin.dll"]:
         raise ValueError("两侧 SparseJoin.dll 相同，请检查构建目录")
-    config = dict(sha256=hashes, baseline="6a16401", pairs=PAIRS, samples=SAMPLES, warmup=WARMUP,
+    config = dict(sha256=hashes, baseline=baseline_commit, pairs=PAIRS, samples=SAMPLES, warmup=WARMUP,
                   entities=SIZE, block_width=WIDTH, writes=COUNTS, events=EVENTS)
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     expected = reference()
@@ -111,13 +112,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("baseline", "current", "out"):
         parser.add_argument("--" + key, required=True, type=Path)
+    parser.add_argument("--baseline-commit", default="6a16401", help="构建者申报的基线提交 ID")
     args = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{7,40}", args.baseline_commit):
+        parser.error("--baseline-commit 必须为 7 至 40 位小写十六进制提交 ID")
     if args.out.exists() or args.out.is_symlink():
         parser.error("输出目录必须尚未存在")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as staging:
         pending = Path(staging)
-        measure({"baseline": args.baseline, "current": args.current}, pending)
+        measure({"baseline": args.baseline, "current": args.current}, pending, args.baseline_commit)
         pending.rename(args.out)
 
 

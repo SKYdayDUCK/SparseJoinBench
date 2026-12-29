@@ -100,6 +100,13 @@ public sealed class Column<T> : Column where T : unmanaged
         pages = new Page[((world.Capacity - 1) >> shift) + 1];
     }
 
+    internal T ReadValue(int id)
+    {
+        if (dense != null) return dense[id];
+        if (compact != null) return compact[id >> 6]![Rank(bitmap![id >> 6], id)];
+        return pages![id >> shift].Values![id & mask];
+    }
+
     internal void Write(int id, T value, bool existing, long version)
     {
         if (dense != null) dense[id] = value;

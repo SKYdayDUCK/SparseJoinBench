@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TieredCompilation>false</TieredCompilation>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(FootprintSize)' == 'true'">
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <Import Project="../../src/SparseJoin/NativeAot.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../src/SparseJoin/SparseJoin.csproj" />
+    <Compile Include="../../ScaleBench.cs" Link="ScaleBench.cs" />
+  </ItemGroup>
+</Project>

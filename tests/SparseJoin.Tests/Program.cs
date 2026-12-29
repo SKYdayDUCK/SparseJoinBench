@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using SparseJoin;
 
 Validation();
+ScalarChecksum();
 BulkImport(true);
 BulkImport(false);
 CacheAndRefresh();
@@ -28,6 +29,38 @@ static void Reject<T>(Action action) where T : Exception
     try { action(); }
     catch (T) { return; }
     throw new InvalidOperationException($"预期异常 {typeof(T).Name}");
+}
+
+static void ScalarChecksum()
+{
+    int[] lengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 63, 1024, 1025, 1026, 1027];
+    const int width = 2048;
+    var world = World.CreateDense(lengths.Length * width, width);
+    var x = world.Register<int>("x");
+    var y = world.Register<int>("y");
+    var z = world.Register<int>("z");
+    int[] data = [int.MinValue, int.MaxValue, -1, 0, 1, -127, 654321];
+    var expected = new long[lengths.Length];
+    for (int block = 0; block < lengths.Length; block++)
+    for (int row = 0; row < lengths[block]; row++)
+    {
+        int id = block * width + row + row / 2;
+        var entity = world.GetEntity(id);
+        int a = data[row % data.Length], b = data[(row * 3) % data.Length];
+        int c = data[(row + block) % data.Length];
+        world.Set(entity, x, a);
+        world.Set(entity, y, b);
+        world.Set(entity, z, c);
+        expected[block] = unchecked(expected[block] + (long)a * b + c + id + 1);
+    }
+    var snapshot = world.Select(x, y, z).Build().Refresh();
+    for (int i = 0; i < lengths.Length; i++)
+    {
+        var block = snapshot.GetBlock(i);
+        Check(block.Count == lengths[i]);
+        Check(Int32Kernels.Checksum(block, x, y, z, simd: false) == expected[i]);
+        Check(Int32Kernels.Checksum(block, x, y, z) == expected[i]);
+    }
 }
 
 static void Validation()

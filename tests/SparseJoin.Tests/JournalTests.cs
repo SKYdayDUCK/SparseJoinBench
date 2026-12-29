@@ -7,12 +7,53 @@ internal static class JournalTests
     {
         Compare(true);
         Compare(false);
+        SameBlockRuns();
         Projections();
     }
 
     private static void Check(bool ok, [CallerLineNumber] int line = 0)
     {
         if (!ok) throw new InvalidOperationException($"变更回归校验失败，第 {line} 行");
+    }
+
+    private static void SameBlockRuns()
+    {
+        var world = World.CreateDense(1024 * 64, 64);
+        var a = world.GetEntity(0);
+        var b = world.GetEntity(64);
+        var values = world.Register<int>("值");
+        var noise = world.Register<int>("无关");
+        var query = world.Select(values).Build(new QueryOptions { Refresh = RefreshMode.Incremental });
+        var counter = world.Select(values).BuildCounter();
+        Check(query.Refresh().Count == 0 && counter.CountMatches() == 0);
+
+        for (int i = 0; i < 257; i++) world.Set(a, values, i);
+        var first = query.Refresh();
+        Check(first.Count == 1 && first.TryGet(a, values, out int x) && x == 256);
+        Check(counter.CountMatches() == 1 && counter.LastRecomputedBlocks == 1);
+
+        for (int i = 0; i < 512; i++) world.Set(a, noise, i);
+        Check(ReferenceEquals(query.Refresh(), first));
+        Check(counter.CountMatches() == 1 && counter.LastRecomputedBlocks == 0);
+
+        // A → B → A，最后一段覆盖整份日志，仍须找回 B 的新增成员。
+        world.Set(a, values, -1);
+        world.Set(b, values, 42);
+        for (int i = 0; i < 512; i++) world.Set(a, values, i);
+        var both = query.Refresh();
+        Check(both.Count == 2 && both.TryGet(a, values, out x) && x == 511);
+        Check(both.TryGet(b, values, out int y) && y == 42);
+        Check(counter.CountMatches() == 2 && counter.LastRecomputedBlocks == 1);
+
+        world.Import<int>("独立导入", [new(0, 9)]);
+        Check(ReferenceEquals(query.Refresh(), both) && counter.CountMatches() == 2);
+        world.Destroy(b);
+        var replacement = world.Create(b.Id);
+        for (int i = 0; i < 510; i++) world.Set(replacement, values, i);
+        var latest = query.Refresh();
+        Check(latest.Count == 2 && !latest.TryGet(b, values, out _));
+        Check(latest.TryGet(replacement, values, out y) && y == 509);
+        Check(counter.CountMatches() == 2 && counter.LastRecomputedBlocks == 1);
     }
 
     private sealed class InterruptedBatch : IBlockExecutor

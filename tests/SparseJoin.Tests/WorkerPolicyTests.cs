@@ -15,6 +15,7 @@ internal static class WorkerPolicyTests
         var column = world.Register<int>("值");
         foreach (int id in new[] { 0, 64, 65, 192 }) world.Set(world.GetEntity(id), column, id);
         var snapshot = world.Select(column).Build().Refresh();
+        CheckHost(snapshot);
         void Verify(SnapshotWorkers pool)
         {
             Task.Run(() => CheckPolicy(snapshot, pool)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
@@ -25,6 +26,22 @@ internal static class WorkerPolicyTests
         Verify(new SnapshotWorkers(8, WorkerWaitMode.Adaptive, 0, WorkerWaitMode.Park, 0));
         using var zero = new SnapshotWorkers(2, WorkerWaitMode.Timed, 0);
         Check(zero.Sum(snapshot, block => block.Count, 1) == 4);
+    }
+
+    private static void CheckHost(Snapshot snapshot)
+    {
+        Reject<ArgumentOutOfRangeException>(() => SnapshotWorkers.ForHost(0));
+        Reject<ArgumentOutOfRangeException>(() => SnapshotWorkers.ForHost(257));
+        Reject<ArgumentOutOfRangeException>(() => SnapshotWorkers.ForHost(reservedProcessors: -1));
+        Reject<ArgumentOutOfRangeException>(() => SnapshotWorkers.ForHost(waitMode: (WorkerWaitMode)99));
+        Reject<ArgumentOutOfRangeException>(() => SnapshotWorkers.ForHost(spinMicroseconds: -1));
+        using var host = SnapshotWorkers.ForHost();
+        using var reserved = SnapshotWorkers.ForHost(reservedProcessors: int.MaxValue);
+        using var single = SnapshotWorkers.ForHost(1, 0);
+        Check(host.Workers == Math.Clamp(Environment.ProcessorCount - 1, 1, 16));
+        Check(reserved.Workers == 1 && single.Workers == 1);
+        Check(host.Sum(snapshot, b => b.Count, 1) == 4);
+        Check(reserved.Sum(snapshot, b => b.Count, 1) == 4 && reserved.StartedWorkers == 0);
     }
 
     private static void CheckPolicy(Snapshot snapshot, SnapshotWorkers workers)

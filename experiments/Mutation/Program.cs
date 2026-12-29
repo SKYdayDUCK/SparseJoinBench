@@ -4,10 +4,12 @@ using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 int blockSize = 4096;
-if (args.Length is not (1 or 2) || args[0] is not ("full" or "delta") ||
-    (args.Length == 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
+if (args.Length is < 1 or > 3 || args[0] is not ("full" or "delta") ||
+    (args.Length == 3 && args[2] != "live") ||
+    (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096]");
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live]]");
+bool live = args.Length == 3;
 string engine = args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
@@ -27,21 +29,41 @@ for (int step = 0; step < 16; step++)
 {
     int phase = step % 4;
     long start = GetTimestamp();
-    for (int i = 0; i < 32; i++)
+    // 每步内编号不重复，当前值与上一步快照值相同。按批选择，避免逐行切换读取方式。
+    if (phase < 2)
     {
-        int id = 512 + (phase == 0 ? i : 32768 * i);
-        var entity = world.GetEntity(id);
-        if (phase < 2)
+        int stride = phase == 0 ? 1 : 32768;
+        if (live)
         {
-            // 两次更新都覆盖 512，必须从上一步的快照读取累计值。
-            if (!snapshot.TryGet(entity, x, out int previous)) throw new InvalidOperationException("目标行缺失。");
-            world.Set(entity, x, previous + 1);
+            for (int i = 0; i < 32; i++)
+            {
+                var entity = world.GetEntity(512 + stride * i);
+                if (!world.TryGet(entity, x, out int previous)) throw new InvalidOperationException("目标行缺失。");
+                world.Set(entity, x, previous + 1);
+            }
         }
-        else if (phase == 2)
+        else
         {
-            if (!world.Remove(entity, z)) throw new InvalidOperationException("待删除的 Z 缺失。");
+            for (int i = 0; i < 32; i++)
+            {
+                var entity = world.GetEntity(512 + stride * i);
+                if (!snapshot.TryGet(entity, x, out int previous)) throw new InvalidOperationException("目标行缺失。");
+                world.Set(entity, x, previous + 1);
+            }
         }
-        else world.Set(entity, z, id % 239 + 1);
+    }
+    else
+    {
+        for (int i = 0; i < 32; i++)
+        {
+            int id = 512 + 32768 * i;
+            var entity = world.GetEntity(id);
+            if (phase == 2)
+            {
+                if (!world.Remove(entity, z)) throw new InvalidOperationException("待删除的 Z 缺失。");
+            }
+            else world.Set(entity, z, id % 239 + 1);
+        }
     }
     long written = GetTimestamp();
     snapshot = query.Refresh();

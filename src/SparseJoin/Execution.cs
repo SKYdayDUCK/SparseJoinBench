@@ -91,6 +91,25 @@ public static class Int32Kernels
             }
             sum = unchecked(Vector256.Sum(even + odd + zSum + idSum) + i);
         }
+        else if (ids.Length >= 4)
+        {
+            // 四列共享行数。独立累加后按 64 位回绕合并，保留每行的实际实体编号。
+            xs = xs[..ids.Length];
+            ys = ys[..ids.Length];
+            zs = zs[..ids.Length];
+            long a = 0, b = 0, c = 0, d = 0;
+            unchecked
+            {
+                for (; i <= ids.Length - 4; i += 4)
+                {
+                    a += (long)xs[i] * ys[i] + zs[i] + ids[i] + 1;
+                    b += (long)xs[i + 1] * ys[i + 1] + zs[i + 1] + ids[i + 1] + 1;
+                    c += (long)xs[i + 2] * ys[i + 2] + zs[i + 2] + ids[i + 2] + 1;
+                    d += (long)xs[i + 3] * ys[i + 3] + zs[i + 3] + ids[i + 3] + 1;
+                }
+                sum = (a + b) + (c + d);
+            }
+        }
         for (; i < ids.Length; i++)
             sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + ids[i] + 1);
         return sum;
