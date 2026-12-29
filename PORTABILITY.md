@@ -106,6 +106,19 @@ python3 -B experiments/WorkerBudget/run.py --input "$OUT/linux/input" --scenario
 
 [线程预算实验](experiments/WorkerBudget/README.md)会记录进程可见处理器、分区上限、实际分区和等待方式。固定 16 线程的原始实验照常运行，预算实验单列。用每进程中位数、P90 和最慢批次分别报告吞吐及抖动，不能按同一个查询的最快一次计时替换其他表的结果。不要修改预定场景顺序。若采集脚本的顺序不同，应保留核验失败原件，再用仓库脚本重新采集。
 
+### 核对提交者接手分区的行为
+
+先执行 `python3 -B experiments/WorkerBudget/check_schedule.py`。它在临时源码副本模拟后台线程迟到，仅用于核对调度行为。正式计时使用未插入同步点的 Release 程序。随后根据[采集方法](experiments/WorkerBudget/README.md#提交者接手分区的对照)测量单次延迟。
+
+~~~bash
+python3 -B experiments/WorkerBudget/assist.py --input "$OUT/linux/input" --scenario random --runs 16 --out "$OUT/assist-random"
+python3 -B experiments/WorkerBudget/assist.py --verify "$OUT/assist-random"
+python3 -B experiments/WorkerBudget/assist.py --input "$OUT/linux/input" --scenario sorted --runs 16 --out "$OUT/assist-sorted"
+python3 -B experiments/WorkerBudget/assist.py --verify "$OUT/assist-sorted"
+~~~
+
+每种输入应有 256 个进程和 131,072 个单次样本。用相同分区数和等待方式比较开关两侧，另固定等待方式比较 8 和 16 分区。优先报告 8 分区 Timed500 和 16 分区 Timed500 的差异。保留每进程 P50、P90、P99、最慢查询、512 次读取的 CPU 总时间和接手的分区数。记录运行时可见 CPU、实际可用核、进程亲和性、配额和已知并行负载。分别报告每轮和跨进程中位数，另列最差一轮 P90。若没有任何接手，只能判断启用协议本身的开销。复测 Native AOT 时使用新目录，不合并两种发布方式。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

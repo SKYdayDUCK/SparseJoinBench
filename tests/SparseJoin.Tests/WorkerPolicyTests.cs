@@ -14,13 +14,22 @@ internal static class WorkerPolicyTests
         var world = World.CreateDense(256, 64);
         var column = world.Register<int>("值");
         foreach (int id in new[] { 0, 64, 65, 192 }) world.Set(world.GetEntity(id), column, id);
-        var snapshot = world.Select(column).Build().Refresh();
+        var query = world.Select(column).Build();
+        var snapshot = query.Refresh();
+        world.Set(world.GetEntity(0), column, 7);
+        world.Set(world.GetEntity(192), column, -5);
+        var changed = query.Refresh();
         CheckHost(snapshot);
         void Verify(SnapshotWorkers pool)
         {
             Task.Run(() => CheckPolicy(snapshot, pool)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         }
-        foreach (var mode in Enum.GetValues<WorkerWaitMode>()) Verify(new SnapshotWorkers(8, mode));
+        foreach (var mode in Enum.GetValues<WorkerWaitMode>())
+        {
+            Verify(new SnapshotWorkers(8, mode));
+            Task.Run(() => CheckAssist(snapshot, changed, column, mode))
+                .WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        }
         Verify(new SnapshotWorkers(8, WorkerWaitMode.Park, 0, WorkerWaitMode.Timed, 50));
         Verify(new SnapshotWorkers(8, WorkerWaitMode.Timed, 75, WorkerWaitMode.Adaptive, 0));
         Verify(new SnapshotWorkers(8, WorkerWaitMode.Adaptive, 0, WorkerWaitMode.Park, 0));
@@ -47,6 +56,7 @@ internal static class WorkerPolicyTests
     private static void CheckPolicy(Snapshot snapshot, SnapshotWorkers workers)
     {
         using var pool = workers;
+        Check(!pool.AllowCallerAssist);
         Check(pool.StartedWorkers == 0);
         Check(pool.Sum(snapshot, b => b.Count) == 4 && pool.StartedWorkers == 0);
         Check(pool.Sum(snapshot, b => b.Count, 2) == 4 && pool.StartedWorkers == 1);
@@ -68,32 +78,136 @@ internal static class WorkerPolicyTests
             long sum = pool.Sum(snapshot, b => b.Count + round + 1L, minimum);
             Check(sum == 4 + 4L * (round + 1) && pool.StartedWorkers == 3);
         }
+        Check(pool.AssistedPartitions == 0);
         pool.Dispose();
         Reject<ObjectDisposedException>(() => pool.Sum(snapshot, _ => 0));
     }
 
+    private static void CheckAssist(Snapshot before, Snapshot after, Column<int> column, WorkerWaitMode mode)
+    {
+        using var pool = new SnapshotWorkers(4, mode) { AllowCallerAssist = true };
+        Check(pool.AssistedPartitions == 0);
+        var caller = Thread.CurrentThread;
+        var visits = new int[4];
+        var owners = new Thread?[4];
+        Snapshot current = before;
+        int firstOnCaller = -1;
+        long Compute(Block block)
+        {
+            int index = 0;
+            while (index < current.BlockCount && current.GetBlock(index) != block) index++;
+            Check(index < current.BlockCount);
+            Interlocked.Increment(ref visits[index]);
+            owners[index] = Thread.CurrentThread;
+            if (Thread.CurrentThread == caller && firstOnCaller < 0) firstOnCaller = index;
+            long total = 1;
+            foreach (int value in block.Read(column)) total += value;
+            return total;
+        }
+
+        var incremental = new IncrementalSum(Compute);
+        var seenWorkers = new HashSet<Thread>();
+        long assisted = 0;
+        void Verify(Snapshot snapshot, int minimum, int partitions, bool indexed, int[] blocks)
+        {
+            current = snapshot;
+            Array.Clear(visits);
+            Array.Clear(owners);
+            firstOnCaller = -1;
+            long sum = indexed ? incremental.Sum(snapshot, pool, minimum) : pool.Sum(snapshot, Compute, minimum);
+            Check(sum == (snapshot == before ? 325 : 135));
+            for (int i = 0; i < visits.Length; i++) Check(visits[i] == (blocks.Contains(i) ? 1 : 0));
+
+            // 这些批次均可等分。提交者先做末区间，其余由它完整执行的区间才算接手。
+            int size = blocks.Length / partitions;
+            Check(firstOnCaller == blocks[^size]);
+            for (int start = 0; start < blocks.Length; start += size)
+            {
+                var owner = owners[blocks[start]];
+                if (owner != null && owner != caller) seenWorkers.Add(owner);
+                for (int j = 1; j < size; j++) Check(owners[blocks[start + j]] == owner);
+                if (start + size < blocks.Length && owner == caller) assisted++;
+            }
+            Check(pool.AssistedPartitions == assisted);
+        }
+
+        int[] all = [0, 1, 2, 3];
+        int[] modified = [0, 3];
+        Verify(before, 1, 4, true, all);
+        for (int round = 0; round < 48; round++)
+        {
+            var snapshot = round % 2 == 0 ? after : before;
+            int minimum = 1 << (round % 3);
+            Verify(snapshot, minimum, 4 / minimum, false, all);
+            Verify(snapshot, 1, 2, true, modified);
+            if (round == 23)
+            {
+                // 仅等待实际执行过回调的后台线程，全部被接手也是合法调度。
+                Check(SpinWait.SpinUntil(() => seenWorkers.All(worker =>
+                    worker.ThreadState.HasFlag(ThreadState.WaitSleepJoin)), TimeSpan.FromSeconds(5)));
+            }
+        }
+
+        Reject<ArithmeticException>(() => pool.Sum(before, block =>
+        {
+            if (block != before.GetBlock(0)) return block.Count;
+            Reject<InvalidOperationException>(() => pool.Sum(after, b => b.Count));
+            Reject<InvalidOperationException>(pool.Dispose);
+            throw new ArithmeticException();
+        }, 1));
+        InterruptWait(pool, before, before.GetBlock(0));
+        assisted = pool.AssistedPartitions;
+        Verify(after, 1, 4, false, all);
+        Verify(after, 1, 2, true, modified);
+        pool.Dispose();
+        Check(pool.AssistedPartitions == assisted && seenWorkers.All(worker => !worker.IsAlive));
+        Reject<ObjectDisposedException>(() => pool.Sum(before, Compute, 1));
+    }
+
     private static void InterruptWait(SnapshotWorkers pool, Snapshot snapshot, Block first)
     {
-        using var release = new ManualResetEventSlim();
-        int completed = 0;
+        using var claimed = new ManualResetEventSlim();
+        int interrupted = 0, returned = 0;
+        var blocks = Enumerable.Range(0, snapshot.BlockCount).Select(snapshot.GetBlock).ToArray();
+        var completed = new int[blocks.Length];
         var submitter = Thread.CurrentThread;
-        // 让提交者在自己的最后一块挂起中断，直到监视器实际收到中断才放行首块。
+        // 首次异常只证明中断已送达，尚不能证明提交者继续等待收尾。
         void OnThrow(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
         {
             if (e.Exception is ThreadInterruptedException && Thread.CurrentThread == submitter)
-                release.Set();
+                Volatile.Write(ref interrupted, 1);
         }
         AppDomain.CurrentDomain.FirstChanceException += OnThrow;
         try
         {
-            Reject<ThreadInterruptedException>(() => pool.Sum(snapshot, b =>
+            long Compute(Block b)
             {
-                if (b == first) Check(release.Wait(TimeSpan.FromSeconds(5)));
-                if (Thread.CurrentThread == submitter) submitter.Interrupt();
-                Interlocked.Increment(ref completed);
+                if (b == first)
+                {
+                    Check(Thread.CurrentThread != submitter);
+                    claimed.Set();
+                    Check(SpinWait.SpinUntil(() => Volatile.Read(ref returned) != 0 ||
+                        (Volatile.Read(ref interrupted) != 0 && submitter.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
+                        TimeSpan.FromSeconds(5)));
+                    Check(Volatile.Read(ref returned) == 0);
+                    Reject<InvalidOperationException>(() => pool.Sum(snapshot, _ => 0));
+                    Check(Volatile.Read(ref returned) == 0);
+                }
+                else if (b == blocks[^1])
+                {
+                    // 首块已被后台领取，提交者可以接手其余分区，但只在固定末块中断一次。
+                    Check(Thread.CurrentThread == submitter && claimed.Wait(TimeSpan.FromSeconds(5)));
+                    submitter.Interrupt();
+                }
+                Interlocked.Increment(ref completed[Array.IndexOf(blocks, b)]);
                 return b.Count;
-            }, 1));
-            Check(Volatile.Read(ref completed) == snapshot.BlockCount);
+            }
+            Reject<ThreadInterruptedException>(() =>
+            {
+                try { pool.Sum(snapshot, Compute, 1); }
+                finally { Volatile.Write(ref returned, 1); }
+            });
+            Check(completed.All(count => count == 1));
         }
         finally
         {

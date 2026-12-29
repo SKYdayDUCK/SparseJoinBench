@@ -22,7 +22,7 @@ public enum WorkerWaitMode
 public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 {
     private const int Idle = 0, Running = 1, Disposed = 2;
-    private const int Parked = -1, Ready = 1, Waiting = 2, Stop = 3;
+    private const int Parked = -1, Ready = 1, Waiting = 2, Stop = 3, Offered = 4;
     private readonly WorkerWaitMode idleMode, completionMode;
     private readonly long idleSpinTicks, completionSpinTicks;
 
@@ -37,6 +37,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     private readonly Slot[] slots;
     private readonly Thread[] threads;
     private int started;
+    private long assistedPartitions;
     private int state;
     private Snapshot? current;
     private Func<Block, long>? callback;
@@ -51,6 +52,18 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 
     /// <summary>已成功启动的后台线程累计数，不含提交线程，释放后保留该计数。</summary>
     public int StartedWorkers => Volatile.Read(ref started);
+
+    /// <summary>
+    /// 允许提交者算完自己的分区后接手后台尚未领取的分区，默认关闭。
+    /// 启用后回调可能在提交线程上执行多个分区，不能依赖各分区同时运行。
+    /// </summary>
+    public bool AllowCallerAssist { get; init; }
+
+    /// <summary>
+    /// 提交者累计接手的分区数，批次结束时一次计入，包含回调失败的分区。
+    /// 串行计算和未启用接手时不增加。可并发读取，释放后保留。
+    /// </summary>
+    public long AssistedPartitions => Volatile.Read(ref assistedPartitions);
 
     /// <summary>
     /// 按创建时进程可见的逻辑处理器数扣除预留量，为单一提交者创建线程组。
@@ -178,8 +191,22 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
             indexedCallback = indexed;
             if (partitions < 2) return SumRange(0, blockCount);
             EnsureStarted(partitions - 1);
-            for (int i = 0; i < partitions - 1; i++) Publish(slots[i], Ready, Parked, ref interrupted);
+            int dispatch = AllowCallerAssist ? Offered : Ready;
+            for (int i = 0; i < partitions - 1; i++) Publish(slots[i], dispatch, Parked, ref interrupted);
             total = Compute(partitions - 1);
+            int assisted = 0;
+            if (dispatch == Offered)
+            {
+                // 先逐槽确定归属，再等待已领取的分区。只有提交者能把 Offered 撤回 Idle。
+                for (int i = 0; i < partitions - 1; i++)
+                {
+                    Slot slot = slots[i];
+                    if (Volatile.Read(ref slot.State) != Offered ||
+                        Interlocked.CompareExchange(ref slot.State, Idle, Offered) != Offered) continue;
+                    assisted++;
+                    slot.Result = Compute(i);
+                }
+            }
             var mode = completionMode;
             long ticks = completionSpinTicks;
             for (int i = 0; i < partitions - 1; i++)
@@ -189,6 +216,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
                     WaitForChange(slot, Ready, Waiting, mode, ticks, ref interrupted);
                 total = unchecked(total + slot.Result);
             }
+            if (assisted != 0) Interlocked.Add(ref assistedPartitions, assisted);
             error = failure;
         }
         finally
@@ -246,12 +274,21 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
         Slot slot = slots[index];
         var mode = idleMode;
         long ticks = idleSpinTicks;
+        bool assist = AllowCallerAssist;
         while (true)
         {
-            // 后台线程的调度中断不终止线程。Ready 和提交者已开始等待的 Waiting 都表示有任务。
+            // 后台线程的调度中断不终止线程。
             ThreadInterruptedException? ignored = null;
             WaitForChange(slot, Idle, Parked, mode, ticks, ref ignored);
-            if (Volatile.Read(ref slot.State) == Stop) return;
+            if (assist)
+            {
+                // 唤醒不代表领取。只有 CAS 成功后才能读批次字段，即使跨批再次看到 Offered，
+                // 领取的也是此刻发布的新任务。Ready 保证提交者在本分区完成前不会复用这些字段。
+                int observed = Interlocked.CompareExchange(ref slot.State, Ready, Offered);
+                if (observed == Stop) return;
+                if (observed != Offered) continue;
+            }
+            else if (Volatile.Read(ref slot.State) == Stop) return;
             slot.Result = Compute(index);
             Publish(slot, Idle, Waiting, ref ignored);
         }

@@ -343,6 +343,26 @@ using var intermittent = new SnapshotWorkers(
 
 [三列整数示例](src/SparseJoin/Int32Wide.cs)提供 `Int32Wide.Checksum`，优先使用 AVX-512F，否则转交 AVX2 或标量路径。线程组和向量计算可以分别选择。使用其他公式时，把上面的回调换成业务代码即可。
 
+### 提交者接手还没开始的分区
+
+如果 16 个分区共用 9 个可见的逻辑处理器，有的线程可能在提交者算完自己的区间时还没开始计算。可以让提交者检查剩余区间，把尚未领取的工作接过来。
+
+~~~csharp
+using var pool = new SnapshotWorkers(16, WorkerWaitMode.Timed, 32)
+{
+    AllowCallerAssist = true
+};
+long beforeCount = pool.AssistedPartitions;
+long total = pool.Sum(after, totalHealth, minRowsPerWorker: 8192);
+long taken = pool.AssistedPartitions - beforeCount;
+~~~
+
+`AllowCallerAssist` 默认关闭，只能在创建时设置。开启后，后台线程和提交者通过原子比较交换争取同一份工作。后台线程已经领取的分区仍由它完成，提交者必须等它返回。提交者接手的是完整区间，不能拆走正在执行的回调。若某一块本身计算量大，或者线程在领取后被暂停，这个开关帮不上忙。
+
+分区数和后台线程的启动规则保持原样。多个分区可以在同一提交线程上先后执行。回调不能要求所有分区同时到达屏障，也不能依赖线程编号来决定计算内容。按变更块做增量计算时，同一个开关也适用。`AssistedPartitions` 在每批收尾时累加成功接手的分区数，包含接手后回调抛异常的情况。该值可跨线程读取，释放后保留。一个分区可能包含很多块，接手次数不能换算成节省的时间。
+
+启用后每个后台任务多一次原子领取，提交者也要多扫描一次。可在相同分区数、等待方式和输入下用[单次读取实验](experiments/WorkerBudget/README.md#提交者接手分区的对照)决定是否开启。
+
 ### 让线程上限适应进程可见的处理器数
 
 ~~~csharp
