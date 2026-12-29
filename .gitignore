@@ -4,5 +4,7 @@ obj/
 *.user
 /results.csv
 /samples.csv
+/million.csv
+/million-samples.csv
 /report.html
 __pycache__/

@@ -1,0 +1,10 @@
+CPU=AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD
+Framework=.NET 8.0.20 (X64)
+SDK=9.0.305
+ProcessorCount=32
+Build1Seconds=3.238
+Build2Seconds=1.109
+MillionRunSeconds=7.669
+RandomIndexMs=67.901
+SortedIndexMs=40.363
+SortTotalMs=259.862

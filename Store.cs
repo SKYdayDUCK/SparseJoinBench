@@ -63,13 +63,26 @@ sealed class Store
         return page == null ? -1 : page[id & 255] - 1;
     }
 
-    public static long Query(int method, Store a, Store b, Store c, bool read)
+    internal int ScanUnits(int method) => method switch
+    {
+        0 or 1 => Count,
+        2 => bits.Length,
+        3 => pageBits.Length,
+        4 => summary.Length,
+        _ => throw new ArgumentOutOfRangeException(nameof(method))
+    };
+
+    public static long Query(int method, Store a, Store b, Store c, bool read) =>
+        QueryRange(method, a, b, c, read, 0, a.ScanUnits(method));
+
+    // [start, end) 按当前算法的扫描单位划分，页内命中由同一分区处理。
+    internal static long QueryRange(int method, Store a, Store b, Store c, bool read, int start, int end)
     {
         long sum = 0;
         switch (method)
         {
             case 0:
-                for (int i = 0; i < a.Count; i++)
+                for (int i = start; i < end; i++)
                 {
                     int id = a.Ids[i];
                     int j = b.Flat(id);
@@ -80,7 +93,7 @@ sealed class Store
                 }
                 break;
             case 1:
-                for (int i = 0; i < a.Count; i++)
+                for (int i = start; i < end; i++)
                 {
                     int id = a.Ids[i];
                     int j = b.Page(id);
@@ -91,7 +104,7 @@ sealed class Store
                 }
                 break;
             case 2:
-                for (int w = 0; w < a.bits.Length; w++)
+                for (int w = start; w < end; w++)
                 {
                     ulong hits = a.bits[w] & b.bits[w] & c.bits[w];
                     while (hits != 0)
@@ -103,14 +116,14 @@ sealed class Store
                 }
                 break;
             case 3:
-                for (int p = 0; p < a.pageBits.Length; p++)
+                for (int p = start; p < end; p++)
                 {
                     if (a.pageBits[p] == null || b.pageBits[p] == null || c.pageBits[p] == null) continue;
                     sum += QueryPage(a, b, c, p, read);
                 }
                 break;
             case 4:
-                for (int w = 0; w < a.summary.Length; w++)
+                for (int w = start; w < end; w++)
                 {
                     ulong common = a.summary[w] & b.summary[w] & c.summary[w];
                     while (common != 0)

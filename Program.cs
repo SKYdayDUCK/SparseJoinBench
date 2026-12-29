@@ -10,16 +10,21 @@ if (args is ["--verify"])
     Console.WriteLine("边界校验通过。");
     return;
 }
+string[] names = ["FlatSparse", "PagedSparse", "FlatBits", "PageBits", "Hierarchy"];
+if (args is ["--million"])
+{
+    ScaleBench.Run(names);
+    return;
+}
 if (args.Length != 0)
 {
-    Console.Error.WriteLine("参数无效。用法：SparseJoinBench [--verify]");
+    Console.Error.WriteLine("参数无效。用法：SparseJoinBench [--verify | --million]");
     Environment.ExitCode = 2;
     return;
 }
 
 const int U = 1 << 20, rounds = 15;
 const int velocity = 113, position = 239, health = 349;
-string[] names = ["FlatSparse", "PagedSparse", "FlatBits", "PageBits", "Hierarchy"];
 using var results = new StreamWriter("results.csv");
 using var samples = new StreamWriter("samples.csv");
 results.WriteLine("scenario,mode,method,universe,a,b,c,hits,bytes,batch,median_us,p90_us,alloc,checksum,pages_a,pages_b,pages_c,common_pages");
