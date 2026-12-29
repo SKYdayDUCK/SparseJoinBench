@@ -1,0 +1,110 @@
+{
+  "source": {
+    "baseline": "cafba41b82a7f6b646f14daa09c1ff7b2a3bffaa",
+    "current": "9e2a77c732de40998ce77721b61aa3c4bb980a16"
+  },
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "sdk": "10.0.100-rc.1.25451.107",
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "dynamic": {
+    "baseline_jit": "从本次基线提交的独立工作树构建",
+    "baseline_avx2_source": "f64c7f770174f7539a4f83b44934c05d3ec6b6b8",
+    "baseline_avx2_evidence": "layout-native/config.json 记录的 current/Mutation 与本次 baseline/Mutation 字节摘要相同。该次源码与基线提交的库及动态更新入口相同。",
+    "framework": "net8.0",
+    "jit": {
+      "configuration": "Release",
+      "programs": "updates/config.json",
+      "sha256": {
+        "baseline/Mutation.dll": "0de40a0b0aa390c45a6a8be748353edcd24768f16e7d26f260b8856fa5d74c92",
+        "baseline/SparseJoin.dll": "29101ced24a82eceab797603264351f43ecdfc543dc3fbcceedcb07c1f6dbf72",
+        "current/Mutation.dll": "2e3a23c844f9a57a06b34e26468c1e034d01ab0a637e0bfc67e24fc41ee78e20",
+        "current/SparseJoin.dll": "bf084b91fd326aedde3f28c87903410bd05f2926a5e47729971ba914bae28032",
+        "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+        "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+        "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+      },
+      "resolved_runtime": "8.0.20"
+    },
+    "avx2": {
+      "programs": "updates-native/config.json",
+      "flags": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=avx2"
+      ],
+      "sha256": {
+        "baseline/Mutation": "26dd60707696495d5a227e36b86b52b9f07da3253f73b22d31754756abb05498",
+        "current/Mutation": "18feaa1c151d7e89bf446f4f81583304ce2e00d8831147d6839cb4f05a056923",
+        "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+        "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+        "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+      }
+    },
+    "host": {
+      "programs": "updates-host/updates-native/config.json",
+      "flags": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=native"
+      ],
+      "sha256": {
+        "baseline/Mutation": "38f35fb1110f334d9fa71726e7ae3bf7eb8e45eae9f0b90a57ab6e745eaec976",
+        "current/Mutation": "19eb1118340c9abd50191e81762ab27cd419c71fca8b6691e84e32a81aa34c41",
+        "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+        "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+        "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+      }
+    },
+    "repeat": {
+      "programs": "updates-repeat/updates-native/config.json",
+      "selected": "Update8",
+      "same_binaries_and_run_order_as": "host",
+      "selection_time": "本机指令集第一次测量后、复测开始前",
+      "verification": true
+    }
+  },
+  "static": {
+    "programs": "updates-static/current-compare/config.json",
+    "receipt": "updates-static/native-release/publish-manifest.json",
+    "jit_runtime": "8.0.20",
+    "sha256": {
+      "jit_dll": "a9971be2f0c5d9b25ee41cda4dbc5b064f73a4c5fd81121b79768f35d20beb77",
+      "jit_library": "fb112f045dfc2dfb5896a15600334465b8a8574b1aff54996ac6a3477b919e66",
+      "aot_exe": "f4a627b8b18488a5f44ea188306fbf5a7d8f8e09ce82b331ab3892e74e262e8a"
+    },
+    "external_sha256_after_run": {
+      "EnTT": "78013fb41dacb187ea45e8139bfd14db8beb38d4f54f5adebe95dadb70c286b0",
+      "Flecs": "60fed2a51dcbde47bbf012e0a9710baadf0c2c040ad489fcf0e2e2ece453e584",
+      "Bevy+Specs": "667011fe469467f1679f3d08707ccc145c2d6461138131b9ddec85f86fb015d0",
+      "EntitasBench.dll": "59c9fb16cd30d451c96aa648d5c156c82321794b573caeed8b44786552e168e4",
+      "FrentBench.dll": "1f265fe4a33259dac08bd451fc9928a78ca67cc4fe428f14b35152171fddfccb",
+      "EntityX": "46a5ccabbc88286552a80ea87ac08823809e3f54c512c5c61645a3ea9a43873d",
+      "Ark": "97218683dd21052610ebe4e17fab1b6f4cca6fe376d2c4fc4b556178dfef974d",
+      "Goke": "389e13d8807f8f099bced90eb32fdfa2d42cd7cef69f4de6483e7f7246097091",
+      "node.exe": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+      "baselines/ritmo/main.mjs": "7841f2b5c74c1957a026059107c3ac0bd177be450c5c550d4cc9ed7ae2cc66bd",
+      "baselines/ritmo/package-lock.json": "74c4890a48dc952372b54aa72934ba2a938df6df4c5518287cdd9accf1e2bef8"
+    },
+    "notes": "首次调用因输出目录已存在，在测量前退出。改用新目录后完成全部五轮。外部实现摘要仅在测后记录，未覆盖所有依赖。"
+  }
+}

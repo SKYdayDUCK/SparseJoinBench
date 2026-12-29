@@ -60,24 +60,25 @@ def stages(folder, tails):
     return result, metrics
 
 
-def compare(metrics):
+def compare(metrics, all_configs=False):
     for key, engines in metrics.items():
-        medians = {name: median(engines[name].values()) for name in EXTERNAL}
-        best = min(medians.values())
-        external = "|".join(name for name in EXTERNAL if medians[name] == best)
+        medians = {name: median(runs.values()) for name, runs in engines.items()}
         for engine, runs in engines.items():
             if engine in EXTERNAL:
                 continue
-            value = median(runs.values())
+            rivals = [name for name in engines if name != engine] if all_configs else EXTERNAL
+            best = min(medians[name] for name in rivals)
+            competitor = "|".join(name for name in rivals if medians[name] == best)
+            value = medians[engine]
             wins = ties = losses = 0
             for run, observed in runs.items():
-                other = min(engines[name][run] for name in EXTERNAL)
+                other = min(engines[name][run] for name in rivals)
                 if observed == 0 or other == 0:
                     continue
                 wins += observed < other
                 ties += observed == other
                 losses += observed > other
-            yield [engine, *key, value, external, best, value / best if value and best else "", wins, ties, losses]
+            yield [engine, *key, value, competitor, best, value / best if value and best else "", wins, ties, losses]
 
 
 def costs(path, tails):
@@ -133,6 +134,8 @@ def main():
     for name, header, rows in (
         ("stages", "engine stage event reads write_us refresh_us read_us total_us", records),
         ("compare", "engine stage event reads metric value external best ratio wins ties losses", comparisons),
+        ("all-configs", "engine stage event reads metric value competitor best ratio wins ties losses",
+         compare(metrics, all_configs=True) if args.updates else None),
         ("cost", "width workload reuse stage phase elapsed_us allocated_bytes columns_copied", cost),
         ("tails", "source engine width workload reuse phase count p50_us p90_us max_us", tail_rows),
     ):

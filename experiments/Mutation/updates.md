@@ -60,12 +60,46 @@ python3 -B experiments/Mutation/layout_report.py --updates --native --root "$OUT
 
 `--dll` 在 `--native` 模式接收可执行文件。每批十二轮，每个程序在每个位置出现一次。记录源提交、构建参数、硬件、处理器配额与实际使用的运行时。采集前后核对二进制哈希，`expected_baseline_commit` 表示实验要求的版本。产物来源要用构建记录核实。
 
+### 对比本机指令集
+
+本机另做一次 Native AOT 实验，单独观察发布目标改变后各组的表现。仍在上面的目录执行，原版和新版同时改用 `native`。产物只在兼容 CPU 上运行。两批的输入、启动顺序和外部程序相同，执行时段不同，各自用本批外部数字判定。
+
+~~~bash
+publish_host() {
+  dotnet publish "$1" -c Release -f net8.0 -r "$RID" --self-contained true \
+    -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native \
+    -p:IntermediateOutputPath=obj/updates-host/ -p:OutputPath=bin/updates-host/ -o "$2"
+}
+publish_host "$OUT/base/experiments/Mutation" "$OUT/base-host"
+publish_host experiments/Mutation "$OUT/current-host"
+python3 -B experiments/Mutation/layout.py --updates --native \
+  --baseline "$OUT/base-host/Mutation" --dll "$OUT/current-host/Mutation" \
+  --bevy baselines/rust/target/release/examples/mutation \
+  --entt .bench/mut-entt --flecs .bench/mut-flecs --out "$OUT/host/updates-native"
+python3 -B experiments/Mutation/layout_report.py --updates --native --root "$OUT/host" --out "$OUT/report-host"
+~~~
+
+### 固定参数复测
+
+第一次完成本机指令集对照后，选定 Update8，按原顺序再测一次全部十二组，保留相同的程序和对照。主比较项固定为 Update8 的 59 个中位数，另看逐轮胜负和慢样本。复测不更换配置。使用上方已有的本机发布目录执行。
+
+~~~bash
+python3 -B experiments/Mutation/layout.py --updates --native \
+  --baseline "$OUT/base-host/Mutation" --dll "$OUT/current-host/Mutation" \
+  --bevy baselines/rust/target/release/examples/mutation \
+  --entt .bench/mut-entt --flecs .bench/mut-flecs --out "$OUT/repeat/updates-native"
+python3 -B experiments/Mutation/layout_report.py --updates --native --root "$OUT/repeat" --out "$OUT/report-repeat"
+cmp "$OUT/host/updates-native/config.json" "$OUT/repeat/updates-native/config.json"
+~~~
+
 ## 如何核验
 
-每批有 144 个进程、6,912 行原始记录、144 行稳态汇总。复算程序回放各步命中和批次校验和，核对顺序与时间，输出 288 行首循环和后续结果、531 行逐项比较及 48 行慢样本统计。按[布局实验的统计定义](layout.md#复算)读取，逐轮胜负与中位数排名分开解读。这里没有单独测量分配，因此没有 `cost.csv`。
+每批有 144 个进程、6,912 行原始记录、144 行稳态汇总。复算程序回放各步命中和批次校验和，核对顺序与时间，输出 288 行首循环和后续结果、两张各 531 行的对照表及 48 行慢样本统计。`compare.csv` 将每个库内配置与三个外部程序比较。`all-configs.csv` 排除候选自身，逐项比较它与其余八个库内配置及三个外部程序。两表分别用相应对照组中最低的中位数计算差距，按轮比较时也使用该轮对照组的最低值。按[布局实验的统计定义](layout.md#复算)读取，逐轮胜负与中位数排名分开解读。这里没有单独测量分配，因此没有 `cost.csv`。
 
 ~~~bash
 python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native --updates --updates-native
 python3 -B experiments/Mutation/layout_report.py --updates --root results/revision --out "$OUT/replay"
 python3 -B experiments/Mutation/layout_report.py --updates --native --root results/revision --out "$OUT/replay-native"
+python3 -B experiments/Mutation/layout_report.py --updates --native --root results/revision/updates-host --out "$OUT/replay-host"
+python3 -B experiments/Mutation/layout_report.py --updates --native --root results/revision/updates-repeat --out "$OUT/replay-repeat"
 ~~~

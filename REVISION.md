@@ -10,6 +10,8 @@
 
 [第三轮实验](results/LAYOUT.md)固定前一版代码和新开关，重新运行三方动态对照。报告按 JIT 和 AVX2 Native AOT 分组，单列首循环、重复更新、工作集及改变目标位置后的分配。[JIT 逐项对比](results/revision/layout-report/compare.csv)和 [AOT 逐项对比](results/revision/layout-report-native/compare.csv)与下方第一轮 408 项统计分开。
 
+[第四轮实验](results/UPDATES.md)使用同一源码复测十个项目的静态查询。另用三方动态对照分别检验写入方式、分区数、等待策略和发布目标，列出每个固定配置的首循环、后续循环、进程成本和慢样本。第一轮与后续轮次的输入及判定范围在各表标明，不能把不同轮次的胜负相加。
+
 ## 实验边界与判定方法
 
 所有时间和内存都以较小者为优。对每个固定的候选配置，取相同输入、相同轮次集合、同一指标下最小的外部统计值作为参照。某一行的查询最快者可能和建库最快者不同。没有把不同实现的最好值合并成一套可执行配置，也没有给本库逐行切换块宽。这些结果只能说明所列版本、机器和输入下的表现。
@@ -448,7 +450,7 @@ ForHost 的请求值表示最大上限，两次实际使用 16 和 8 个分区�
 ~~~bash
 python3 experiments/scorecard.py --results results/revision --out .bench/recheck-score
 python3 experiments/FastRead/rounds.py --root results/revision --out .bench/recheck-rounds
-python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native
+python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native --updates --updates-native
 python3 experiments/FastRead/verify_current.py results/revision/current-compare --publish-manifest results/revision/native-release/publish-manifest.json
 python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity --publish-manifest results/revision/native-release/publish-manifest.json
 python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity-integrated --publish-manifest results/revision/native-integrated/publish-manifest.json

@@ -1,0 +1,323 @@
+{
+  "engines": [
+    "Baseline",
+    "Live",
+    "Update16",
+    "Update8",
+    "Update4",
+    "Update2",
+    "Update1",
+    "Adaptive16",
+    "Park16",
+    "Bevy",
+    "EnTT",
+    "Flecs"
+  ],
+  "groups": {
+    "Baseline": {
+      "entry": "baseline/Mutation",
+      "args": [
+        "full",
+        "256",
+        "live",
+        "reuse"
+      ]
+    },
+    "Live": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "live",
+        "reuse",
+        "16",
+        "timed"
+      ]
+    },
+    "Update16": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "timed"
+      ]
+    },
+    "Update8": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "8",
+        "timed"
+      ]
+    },
+    "Update4": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "4",
+        "timed"
+      ]
+    },
+    "Update2": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "2",
+        "timed"
+      ]
+    },
+    "Update1": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "1",
+        "timed"
+      ]
+    },
+    "Adaptive16": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "adaptive"
+      ]
+    },
+    "Park16": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "park"
+      ]
+    },
+    "Bevy": {
+      "entry": "Bevy",
+      "args": []
+    },
+    "EnTT": {
+      "entry": "EnTT",
+      "args": []
+    },
+    "Flecs": {
+      "entry": "Flecs",
+      "args": []
+    }
+  },
+  "runs": 12,
+  "order": [
+    [
+      "Baseline",
+      "Live",
+      "Flecs",
+      "Update16",
+      "EnTT",
+      "Update8",
+      "Bevy",
+      "Update4",
+      "Park16",
+      "Update2",
+      "Adaptive16",
+      "Update1"
+    ],
+    [
+      "Live",
+      "Update16",
+      "Baseline",
+      "Update8",
+      "Flecs",
+      "Update4",
+      "EnTT",
+      "Update2",
+      "Bevy",
+      "Update1",
+      "Park16",
+      "Adaptive16"
+    ],
+    [
+      "Update16",
+      "Update8",
+      "Live",
+      "Update4",
+      "Baseline",
+      "Update2",
+      "Flecs",
+      "Update1",
+      "EnTT",
+      "Adaptive16",
+      "Bevy",
+      "Park16"
+    ],
+    [
+      "Update8",
+      "Update4",
+      "Update16",
+      "Update2",
+      "Live",
+      "Update1",
+      "Baseline",
+      "Adaptive16",
+      "Flecs",
+      "Park16",
+      "EnTT",
+      "Bevy"
+    ],
+    [
+      "Update4",
+      "Update2",
+      "Update8",
+      "Update1",
+      "Update16",
+      "Adaptive16",
+      "Live",
+      "Park16",
+      "Baseline",
+      "Bevy",
+      "Flecs",
+      "EnTT"
+    ],
+    [
+      "Update2",
+      "Update1",
+      "Update4",
+      "Adaptive16",
+      "Update8",
+      "Park16",
+      "Update16",
+      "Bevy",
+      "Live",
+      "EnTT",
+      "Baseline",
+      "Flecs"
+    ],
+    [
+      "Update1",
+      "Adaptive16",
+      "Update2",
+      "Park16",
+      "Update4",
+      "Bevy",
+      "Update8",
+      "EnTT",
+      "Update16",
+      "Flecs",
+      "Live",
+      "Baseline"
+    ],
+    [
+      "Adaptive16",
+      "Park16",
+      "Update1",
+      "Bevy",
+      "Update2",
+      "EnTT",
+      "Update4",
+      "Flecs",
+      "Update8",
+      "Baseline",
+      "Update16",
+      "Live"
+    ],
+    [
+      "Park16",
+      "Bevy",
+      "Adaptive16",
+      "EnTT",
+      "Update1",
+      "Flecs",
+      "Update2",
+      "Baseline",
+      "Update4",
+      "Live",
+      "Update8",
+      "Update16"
+    ],
+    [
+      "Bevy",
+      "EnTT",
+      "Park16",
+      "Flecs",
+      "Adaptive16",
+      "Baseline",
+      "Update1",
+      "Live",
+      "Update2",
+      "Update16",
+      "Update4",
+      "Update8"
+    ],
+    [
+      "EnTT",
+      "Flecs",
+      "Bevy",
+      "Baseline",
+      "Park16",
+      "Live",
+      "Adaptive16",
+      "Update16",
+      "Update1",
+      "Update8",
+      "Update2",
+      "Update4"
+    ],
+    [
+      "Flecs",
+      "Baseline",
+      "EnTT",
+      "Live",
+      "Bevy",
+      "Update16",
+      "Park16",
+      "Update8",
+      "Adaptive16",
+      "Update4",
+      "Update1",
+      "Update2"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "baseline/Mutation": "38f35fb1110f334d9fa71726e7ae3bf7eb8e45eae9f0b90a57ab6e745eaec976",
+    "current/Mutation": "19eb1118340c9abd50191e81762ab27cd419c71fca8b6691e84e32a81aa34c41",
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+  },
+  "native": true,
+  "updates": true,
+  "expected_baseline_commit": "cafba41b82a7f6b646f14daa09c1ff7b2a3bffaa"
+}

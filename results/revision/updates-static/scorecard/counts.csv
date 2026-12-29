@@ -1,0 +1,7 @@
+group,candidate,metric,equal_work,total,win,tie,loss,unresolved
+current-compare,Fast_bulk_JIT,build_ms,true,4,3,0,1,0
+current-compare,Fast_bulk_JIT,median_us,true,4,4,0,0,0
+current-compare,Fast_bulk_JIT,p90_us,true,4,4,0,0,0
+current-compare,Fast_bulk_AOT_AVX2,build_ms,true,4,4,0,0,0
+current-compare,Fast_bulk_AOT_AVX2,median_us,true,4,4,0,0,0
+current-compare,Fast_bulk_AOT_AVX2,p90_us,true,4,4,0,0,0
