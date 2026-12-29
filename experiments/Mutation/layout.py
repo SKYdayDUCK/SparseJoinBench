@@ -17,6 +17,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "FastRead"))
 import process_metrics
 
 
+UPDATES = {
+    "Baseline": ["full", "256", "live", "reuse"],
+    "Live": ["full", "256", "live", "reuse", "16", "timed"],
+    **{f"Update{n}": ["full", "256", "update", "reuse", str(n), "timed"] for n in (16, 8, 4, 2, 1)},
+    "Adaptive16": ["full", "256", "update", "reuse", "16", "adaptive"],
+    "Park16": ["full", "256", "update", "reuse", "16", "park"],
+}
+
+
 def hashes(files):
     return {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in files.items()}
 
@@ -29,16 +38,15 @@ def measure(args, out):
         files = {"baseline/Mutation.dll": args.baseline, "baseline/SparseJoin.dll": args.baseline.with_name("SparseJoin.dll"),
                  "current/Mutation.dll": args.dll, "current/SparseJoin.dll": args.dll.with_name("SparseJoin.dll"), **external}
     commands, settings = {}, {}
-    for mode in ("Baseline", "Default", "Reuse"):
-        version = "baseline" if mode == "Baseline" else "current"
-        for width in (256, 1024, 4096):
-            label = f"{mode}{width}"
-            entry = f"{version}/Mutation" if args.native else f"{version}/Mutation.dll"
-            suffix = ["full", str(width), "live"]
-            if mode == "Reuse":
-                suffix.append("reuse")
-            commands[label] = [files[entry], *suffix] if args.native else ["dotnet", files[entry], *suffix]
-            settings[label] = {"entry": entry, "args": suffix}
+    variants = UPDATES if args.updates else {
+        f"{mode}{width}": ["full", str(width), "live"] + (["reuse"] if mode == "Reuse" else [])
+        for mode in ("Baseline", "Default", "Reuse") for width in (256, 1024, 4096)
+    }
+    for label, suffix in variants.items():
+        version = "baseline" if label.startswith("Baseline") else "current"
+        entry = f"{version}/Mutation" if args.native else f"{version}/Mutation.dll"
+        commands[label] = [files[entry], *suffix] if args.native else ["dotnet", files[entry], *suffix]
+        settings[label] = {"entry": entry, "args": suffix}
     for name, exe in external.items():
         commands[name] = [exe]
         settings[name] = {"entry": name, "args": []}
@@ -52,6 +60,8 @@ def measure(args, out):
               "writes_per_step": 32, "warmup_steps": 4, "measured_cycles": 3, "sha256": hashes(files)}
     if args.native:
         config["native"] = True
+    if args.updates:
+        config.update(updates=True, expected_baseline_commit="cafba41b82a7f6b646f14daa09c1ff7b2a3bffaa")
     artifact = "Mutation" if args.native else "SparseJoin.dll"
     if config["sha256"][f"baseline/{artifact}"] == config["sha256"][f"current/{artifact}"]:
         raise ValueError(f"基线与当前 {artifact} 相同，请检查构建目录")
@@ -98,6 +108,7 @@ def measure(args, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="直接运行自包含 Mutation 或 Mutation.exe")
+    parser.add_argument("--updates", action="store_true", help="以 cafba41 为基线比较写入方式和线程配置")
     for name in ("baseline", "dll", "bevy", "entt", "flecs", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()

@@ -113,16 +113,17 @@ def costs(path, tails):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("results/revision"))
-    parser.add_argument("--native", action="store_true", help="读取 layout-native 与 layout-cost-native")
+    parser.add_argument("--native", action="store_true", help="读取带 -native 后缀的结果目录")
+    parser.add_argument("--updates", action="store_true", help="读取更新实验，不生成布局成本表")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     suffix = "-native" if args.native else ""
-    folder = args.root / f"layout{suffix}"
-    verify.verify(folder, layout, mutation.reference(), native=args.native)
+    folder = args.root / (("updates" if args.updates else "layout") + suffix)
+    verify.verify(folder, layout, mutation.reference(), native=args.native, updates=args.updates)
     tails = defaultdict(list)
     records, metrics = stages(folder, tails)
     comparisons = list(compare(metrics))
-    cost = costs(args.root / f"layout-cost{suffix}" / "raw.csv", tails)
+    cost = None if args.updates else costs(args.root / f"layout-cost{suffix}" / "raw.csv", tails)
     tail_rows = []
     for key, values in tails.items():
         values.sort()
@@ -135,6 +136,8 @@ def main():
         ("cost", "width workload reuse stage phase elapsed_us allocated_bytes columns_copied", cost),
         ("tails", "source engine width workload reuse phase count p50_us p90_us max_us", tail_rows),
     ):
+        if rows is None:
+            continue
         with (args.out / f"{name}.csv").open("x", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             writer.writerow(header.split())

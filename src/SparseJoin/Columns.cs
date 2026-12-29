@@ -7,6 +7,13 @@ namespace SparseJoin;
 /// <summary>批量新建列时提供的当前实体编号及对应组件值。</summary>
 public readonly record struct ComponentEntry<T>(int Id, T Value) where T : unmanaged;
 
+/// <summary>对已有组件值执行纯变换。实现不得重入修改世界。</summary>
+public interface IComponentUpdate<T> where T : unmanaged
+{
+    /// <summary>接收当前值的副本，返回待写入的新值。</summary>
+    T Apply(T current);
+}
+
 /// <summary>绑定单个世界的列句柄。列由句柄区分，名称仅供识别。</summary>
 public abstract class Column
 {
@@ -102,11 +109,24 @@ public sealed class Column<T> : Column where T : unmanaged
         pages = new Page[((world.Capacity - 1) >> shift) + 1];
     }
 
-    internal T ReadValue(int id)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref T ExistingValue(int id)
     {
-        if (dense != null) return dense[id];
-        if (compact != null) return compact[id >> 6]![Rank(bitmap![id >> 6], id)];
-        return pages![id >> shift].Values![id & mask];
+        if (dense != null) return ref dense[id];
+        if (compact != null) return ref compact[id >> 6]![Rank(bitmap![id >> 6], id)];
+        return ref pages![id >> shift].Values![id & mask];
+    }
+
+    internal T ReadValue(int id) => ExistingValue(id);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void UpdateExisting<TUpdate>(int id, TUpdate update, long before) where TUpdate : struct, IComponentUpdate<T>
+    {
+        // 紧凑列只定位一次。若回调期间重入改变了布局，原位置可能已属于另一实体。
+        ref T slot = ref ExistingValue(id);
+        T next = update.Apply(slot);
+        if (World.Version != before) throw new InvalidOperationException("组件变换期间世界版本发生变化。");
+        slot = next;
     }
 
     internal void Write(int id, T value, bool existing, long version)

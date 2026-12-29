@@ -13,6 +13,7 @@ await Publication().WaitAsync(TimeSpan.FromSeconds(20));
 WorkerPolicyTests.Run();
 IncrementalSumTests.Run();
 StorageTests.Run();
+CurrentUpdateTests.Run();
 JournalTests.Run();
 LayoutTests.Run();
 MatchCounterTests.Run();

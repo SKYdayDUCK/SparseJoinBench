@@ -237,6 +237,26 @@ if (world.TryGet(warrior, hp, out var current))
 
 `World.TryGet` 返回值副本，读取本身不推进版本。失效实体、异世界实体或组件缺失时返回 false，值置为默认值。列为 null 或来自其他世界时抛出异常。不要从读者线程调用它。若同一帧所有计算都应以帧初数值为准，改用 `before.TryGet(warrior, hp, out var original)`。两者在同一帧多次写入时会读到不同的值。
 
+### 已知当前槽位时怎样改值
+
+有些规则针对一个位置上的当前单位。例如地板每秒造成一次伤害，系统先取得这一刻站在格子上的单位编号，再立即扣血。如果业务确实使用当前编号，可以用一次 `TryUpdateCurrent` 完成查找、读取和写回。下面的 `7` 是单位在世界中的当前编号。
+
+~~~csharp
+bool changed = world.TryUpdateCurrent(7, hp, new Damage(5));
+
+readonly record struct Damage(int Amount) : IComponentUpdate<Health>
+{
+    public Health Apply(Health value) =>
+        new Health(Math.Max(0, value.Current - Amount), value.Max);
+}
+~~~
+
+`Apply` 接收组件副本并返回新值，不能修改世界。该方法只更新已有组件。编号越界、空闲或该单位没有生命组件时返回 `false`，不调用变换，也不推进世界版本。列为空或属于其他世界会抛出参数异常。更新成功时，即使写回了相同的值也会登记一次写入。已发布快照仍然保持原值。
+
+假设一支箭在第 10 帧锁定编号 7 的战士，到第 20 帧命中时这个编号已经交给了新单位。按编号扣血会伤到新单位。要追踪原来的战士，请保存 `Entity`，用上一节的 `TryGet` 和 `Set` 验证代次。网络回包、异步回调和延迟命令也要区分这两种需求。
+
+只允许写者串行调用。变换抛出异常时，外层更新不写回。如果变换违反约定，在返回前重入并改变了世界版本，库会抛出 `InvalidOperationException`，保留重入操作已经造成的变更。它不会回滚其他操作。
+
 ## 7　从现成的数据批量导入
 
 如果所有本地 ID 都有效，可以一次创建整个编号范围，再按列导入。下面沿用战斗示例的 `Health` 类型。

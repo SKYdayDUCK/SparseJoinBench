@@ -36,7 +36,7 @@ def check_hashes(actual, template):
         raise ValueError("config.json 中的 SHA256 格式错误")
 
 
-def verify(folder, driver, expected, native=False):
+def verify(folder, driver, expected, native=False, updates=False):
     raw = table(folder / "raw.csv")
     metrics = driver in (paired, owner, layout)
     processes = table(folder / "processes.csv") if metrics or driver is ablate else None
@@ -51,8 +51,11 @@ def verify(folder, driver, expected, native=False):
         if len(rows) != 48 or any(len(row) != prefix + 7 for row in rows):
             raise ValueError(f"raw.csv 第 {count} 个进程的批次不完整")
         # 还原被测程序的输出协议。原驱动独立生成顺序和主键，稍后逐行对照。
-        name = rows[0][3 if prefix == 5 else 2].rstrip("0123456789")
-        if name == "Live" or (driver is layout and name in ("Baseline", "Default", "Reuse")):
+        label = rows[0][3 if prefix == 5 else 2]
+        name = label.rstrip("0123456789")
+        if updates:
+            name = "Full" if label in layout.UPDATES else label
+        elif name == "Live" or (driver is layout and name in ("Baseline", "Default", "Reuse")):
             name = "Full"
         output = "\n".join(",".join([name, *row[prefix:]]) for row in rows)
         if not metrics:
@@ -73,6 +76,7 @@ def verify(folder, driver, expected, native=False):
                            candidate=token, dll=token, bevy=token, entt=token, flecs=token)
     if driver is layout:
         args.native = native
+        args.updates = updates
         # 复用驱动的两版库差异检查，回放用不同占位内容生成清单模板。
         args.baseline = Mock()
         args.baseline.read_bytes.return_value = b"baseline"
@@ -119,6 +123,8 @@ def main():
     parser.add_argument("--owner", action="store_true", help="额外核验 owner 目录")
     parser.add_argument("--layout", action="store_true", help="额外核验 layout 目录")
     parser.add_argument("--layout-native", action="store_true", help="额外核验 layout-native 目录")
+    parser.add_argument("--updates", action="store_true", help="额外核验 updates 目录")
+    parser.add_argument("--updates-native", action="store_true", help="额外核验 updates-native 目录")
     args = parser.parse_args()
     groups = {"mutation": mutation, "mutation-widths": mutation, "paired": paired, "ablation-256": ablate}
     if args.owner:
@@ -127,11 +133,16 @@ def main():
         groups["layout"] = layout
     if args.layout_native:
         groups["layout-native"] = layout
+    if args.updates:
+        groups["updates"] = layout
+    if args.updates_native:
+        groups["updates-native"] = layout
     expected = mutation.reference()
     result = {}
     for name, driver in groups.items():
         try:
-            result[name] = verify(args.root / name, driver, expected, native=name == "layout-native")
+            result[name] = verify(args.root / name, driver, expected, native=name.endswith("-native"),
+                                  updates=name in ("updates", "updates-native"))
         except (OSError, ValueError, csv.Error) as error:
             parser.exit(1, f"{name} 核验失败：{error}\n")
     print(json.dumps({"verified": result, "upstream_identity_verified": False}))

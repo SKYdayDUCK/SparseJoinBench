@@ -3,23 +3,35 @@ using SparseJoin;
 using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-int blockSize = 4096;
-if (args.Length is < 1 or > 4 || args[0] is not ("full" or "delta") ||
-    (args.Length >= 3 && args[2] != "live") || (args.Length == 4 && args[3] != "reuse") ||
+int blockSize = 4096, workerCount = 16;
+bool extended = args.Length == 6;
+if (args.Length is not (1 or 2 or 3 or 4 or 6) || args[0] is not ("full" or "delta") ||
+    (args.Length >= 3 && args[2] != "live" && !(extended && args[2] == "update")) ||
+    (args.Length >= 4 && args[3] != "reuse") ||
+    (extended && (args[0] != "full" ||
+        !int.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out workerCount) ||
+        workerCount is < 1 or > 256 || args[5] is not ("timed" or "park" or "adaptive"))) ||
     (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]]");
-bool live = args.Length >= 3;
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive>");
+bool live = args.Length >= 3 && args[2] == "live";
+bool update = extended && args[2] == "update";
+var waitMode = (extended ? args[5] : "timed") switch
+{
+    "park" => WorkerWaitMode.Park,
+    "adaptive" => WorkerWaitMode.Adaptive,
+    _ => WorkerWaitMode.Timed
+};
 string engine = args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
 var world = World.CreateDense(size, blockSize);
 var (x, y, z) = Import(world);
 var selection = world.Select(x, y, z);
-var query = args.Length == 4 ? selection.Build(new QueryOptions { ReusePreviousLayout = true }) : selection.Build();
+var query = args.Length >= 4 ? selection.Build(new QueryOptions { ReusePreviousLayout = true }) : selection.Build();
 var snapshot = query.Refresh();
 Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
-using var workers = new SnapshotWorkers(16);
+using var workers = new SnapshotWorkers(workerCount, waitMode, 500);
 var delta = engine == "Delta" ? new IncrementalSum(compute) : null;
 long Read() => delta == null ? workers.Sum(snapshot, compute, 8192) : delta.Sum(snapshot, workers, 8192);
 Read();
@@ -34,7 +46,13 @@ for (int step = 0; step < 16; step++)
     if (phase < 2)
     {
         int stride = phase == 0 ? 1 : 32768;
-        if (live)
+        if (update)
+        {
+            for (int i = 0; i < 32; i++)
+                if (!world.TryUpdateCurrent(512 + stride * i, x, new Increment()))
+                    throw new InvalidOperationException("目标行缺失。");
+        }
+        else if (live)
         {
             for (int i = 0; i < 32; i++)
             {
@@ -100,4 +118,9 @@ static (Column<int>, Column<int>, Column<int>) Import(World world)
         return world.Import<int>(name, entries);
     }
     return (Load("X", 251), Load("Y", 241), Load("Z", 239));
+}
+
+readonly struct Increment : IComponentUpdate<int>
+{
+    public int Apply(int current) => current + 1;
 }

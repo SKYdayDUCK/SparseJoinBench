@@ -207,6 +207,28 @@ public sealed class World
         return false;
     }
 
+    /// <summary>
+    /// 单写者按编号更新当前占用者的已有组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
+    /// 需要验证代际时应通过 Entity 调用 TryGet 和 Set。
+    /// 列为空或不属于本世界时抛出参数异常。编号越界、空闲或缺少组件时返回 false，不调用变换。
+    /// 成功时即使结果相同也推进一次版本。变换抛错时不写回，若变换返回时世界版本已改变，
+    /// 则保留重入操作的修改并抛出 InvalidOperationException。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryUpdateCurrent<T, TUpdate>(int id, Column<T> column, TUpdate update)
+        where T : unmanaged where TUpdate : struct, IComponentUpdate<T>
+    {
+        RequireColumn(column);
+        if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
+        long before = Version;
+        long version = checked(before + 1);
+        column.UpdateExisting(id, update, before);
+        int block = BlockOf(id);
+        column.ValueStamps[block] = version;
+        PublishBlock(version, block);
+        return true;
+    }
+
     /// <summary>添加成员或更新已有值。仅改值时保留成员版本。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set<T>(Entity entity, Column<T> column, T value) where T : unmanaged
@@ -231,11 +253,15 @@ public sealed class World
         return true;
     }
 
-    private void Publish(long version, int id)
+    private int BlockOf(int id) => blockShift >= 0 ? id >> blockShift : id / BlockSize;
+
+    private void Publish(long version, int id) =>
+        PublishBlock(version, changes.Length == 0 || id < 0 ? -1 : BlockOf(id));
+
+    private void PublishBlock(long version, int block)
     {
         if (changes.Length != 0)
         {
-            int block = id < 0 ? -1 : blockShift >= 0 ? id >> blockShift : id / BlockSize;
             changes[(int)(version & (LogCapacity - 1))] = block;
             if (block != runBlock)
             {
