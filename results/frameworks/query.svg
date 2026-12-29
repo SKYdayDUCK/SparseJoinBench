@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="444"
+    viewBox="0 0 960 444" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">百万实体联合查询</title>
+  <desc id="desc">命中 1,056,774 个实体 · 单次查询耗时中位数 · 越短越好</desc>
+  <rect width="960" height="444" fill="#f8fafc" rx="18"/>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" fill="#172c43">
+    <text x="36" y="52" font-size="30" font-weight="700">百万实体联合查询</text>
+    <text x="36" y="88" font-size="19" fill="#465e76">命中 1,056,774 个实体 · 单次查询耗时中位数 · 越短越好</text>
+    <path d="M36 112 H924" stroke="#d6e0e9"/>
+    <g transform="translate(0 148)" font-size="20">
+      <text x="36" y="7" font-weight="600">SparseJoinBench</text>
+      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
+      <rect x="256" y="-11" width="2.168070620816986" height="22" fill="#087d72"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">0.071 ms</text>
+    </g>
+    <g transform="translate(0 208)" font-size="20">
+      <text x="36" y="7" font-weight="600">EnTT · group</text>
+      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
+      <rect x="256" y="-11" width="33.33752596353566" height="22" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.090 ms</text>
+    </g>
+    <g transform="translate(0 268)" font-size="20">
+      <text x="36" y="7" font-weight="600">Specs · par_join</text>
+      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
+      <rect x="256" y="-11" width="40.66432033233325" height="22" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">1.330 ms</text>
+    </g>
+    <g transform="translate(0 328)" font-size="20">
+      <text x="36" y="7" font-weight="600">Shipyard</text>
+      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
+      <rect x="256" y="-11" width="161.96618970690054" height="22" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">5.297 ms</text>
+    </g>
+    <g transform="translate(0 388)" font-size="20">
+      <text x="36" y="7" font-weight="600">Specs · join</text>
+      <rect x="256" y="-11" width="530" height="22" fill="#e6ecf3"/>
+      <rect x="256" y="-11" width="530.0" height="22" fill="#466da0"/>
+      <text x="924" y="7" text-anchor="end" font-weight="600" style="font-variant-numeric:tabular-nums">17.332 ms</text>
+    </g>
+  </g>
+</svg>

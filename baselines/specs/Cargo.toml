@@ -1,0 +1,8 @@
+[package]
+name = "specs-bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+specs = { version = "=0.20.0", features = ["parallel"] }
+rayon = "1"

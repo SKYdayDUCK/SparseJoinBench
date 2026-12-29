@@ -2,93 +2,94 @@ using System.Diagnostics;
 
 static class ScaleBench
 {
-    private const int Universe = 1 << 21, Seed = 20261229, Rounds = 15;
-
-    public static void Run(string[] names)
+    public static void Generate(string directory)
     {
-        Console.WriteLine($"ProcessorCount={Environment.ProcessorCount}");
-        var random = new Random(Seed);
-        int[] pool = Enumerable.Range(0, Universe).ToArray();
-        random.Shuffle(pool);
-        int[] x = pool[..(Universe * 7 / 10)];
-        random.Shuffle(pool);
-        int[] y = pool[..(Universe * 8 / 10)];
-        random.Shuffle(pool);
-        int[] z = pool[..(Universe * 9 / 10)];
+        Directory.CreateDirectory(directory);
+        using var reference = new StreamWriter(Path.Combine(directory, "reference.csv"));
+        reference.WriteLine("scenario,universe,a,b,c,hits,checksum");
+        GenerateSets(1 << 21, 7, 8, 9, "random");
+        GenerateSets(1 << 20, 1, 4, 6, "small");
 
-        var inB = new bool[Universe];
-        var inC = new bool[Universe];
-        foreach (int id in y) inB[id] = true;
-        foreach (int id in z) inC[id] = true;
-        int hits = 0;
-        long filter = 0, read = 0;
-        foreach (int id in x)
+        void GenerateSets(int universe, int a, int b, int c, string scenario)
         {
-            if (!inB[id] || !inC[id]) continue;
-            hits++;
-            filter += id + 1;
-            read += (long)(id ^ 113) * (id ^ 239) + (id ^ 349) + id + 1;
-        }
-        if (hits < 1_000_000) throw new InvalidOperationException($"交集不足百万，实际为 {hits}");
-
-        using var results = new StreamWriter("million.csv");
-        using var samples = new StreamWriter("million-samples.csv");
-        results.WriteLine("scenario,mode,method,degree,universe,a,b,c,hits,median_us,p90_us,checksum,median_alloc");
-        samples.WriteLine("scenario,mode,method,degree,round,order,ticks,frequency,us,checksum,alloc");
-        Measure("random");
-        long sortStart = Stopwatch.GetTimestamp();
-        Array.Sort(x);
-        Array.Sort(y);
-        Array.Sort(z);
-        Console.WriteLine($"三列排序合计 {Stopwatch.GetElapsedTime(sortStart).TotalMilliseconds:F3} ms");
-        Measure("sorted");
-
-        void Measure(string scenario)
-        {
-            long buildStart = Stopwatch.GetTimestamp();
-            var snapshot = new JoinSnapshot(Universe, x, y, z);
-            Console.WriteLine($"{scenario} 构建索引 {Stopwatch.GetElapsedTime(buildStart).TotalMilliseconds:F3} ms，交集 {hits}");
-            int[] degrees = [1, 2, 4, 8, 16];
-            var cases = (from method in Enumerable.Range(0, names.Length)
-                         from mode in new[] { "filter", "read" }
-                         from degree in degrees
-                         select (method, mode, degree, expected: mode == "read" ? read : filter,
-                             times: new double[Rounds], allocations: new long[Rounds])).ToArray();
-
-            foreach (var item in cases)
-                if (snapshot.Query(item.method, item.mode == "read", item.degree) != item.expected)
-                    throw new InvalidOperationException($"{scenario}/{names[item.method]}/{item.mode}/{item.degree} 预热校验失败");
-
-            var shuffle = new Random(Seed);
-            int[] order = Enumerable.Range(0, cases.Length).ToArray();
-            for (int round = 0; round < Rounds; round++)
+            var random = new Random(20261229);
+            int[] pool = Enumerable.Range(0, universe).ToArray();
+            Entry[] Column(int tenths, int salt)
             {
-                shuffle.Shuffle(order);
-                for (int i = 0; i < order.Length; i++)
+                random.Shuffle(pool);
+                return pool.Take(universe * tenths / 10).Select(id => new Entry(id, id ^ salt)).ToArray();
+            }
+
+            Entry[] x = Column(a, 113), y = Column(b, 239), z = Column(c, 349);
+            var inB = new int?[universe];
+            var inC = new int?[universe];
+            foreach (var item in y) inB[item.Id] = item.Value;
+            foreach (var item in z) inC[item.Id] = item.Value;
+            int hits = 0;
+            long checksum = 0;
+            foreach (var (id, value) in x)
+            {
+                if (inB[id] is not int second || inC[id] is not int third) continue;
+                hits++;
+                checksum = unchecked(checksum + (long)value * second + third + id + 1);
+            }
+
+            void Write(string name)
+            {
+                using var writer = new BinaryWriter(File.Create(Path.Combine(directory, name + ".bin")));
+                writer.Write(universe);
+                writer.Write(x.Length);
+                writer.Write(y.Length);
+                writer.Write(z.Length);
+                foreach (var column in new[] { x, y, z })
+                foreach (var (id, value) in column)
                 {
-                    var item = cases[order[i]];
-                    bool load = item.mode == "read";
-                    // 覆盖工作线程的托管分配，也可能包含进程内其他线程的开销。
-                    long before = GC.GetTotalAllocatedBytes(true);
-                    long start = Stopwatch.GetTimestamp();
-                    long sum = snapshot.Query(item.method, load, item.degree);
-                    long ticks = Stopwatch.GetTimestamp() - start;
-                    long alloc = GC.GetTotalAllocatedBytes(true) - before;
-                    if (sum != item.expected)
-                        throw new InvalidOperationException($"{scenario}/{names[item.method]}/{item.mode}/{item.degree} 第 {round} 轮得到 {sum}，预期 {item.expected}");
-                    double us = ticks * 1e6 / Stopwatch.Frequency;
-                    item.times[round] = us;
-                    item.allocations[round] = alloc;
-                    samples.WriteLine($"{scenario},{item.mode},{names[item.method]},{item.degree},{round},{i},{ticks},{Stopwatch.Frequency},{us:R},{sum},{alloc}");
+                    writer.Write(id);
+                    writer.Write(value);
                 }
+                reference.WriteLine($"{name},{universe},{x.Length},{y.Length},{z.Length},{hits},{checksum}");
             }
-            foreach (var item in cases)
-            {
-                Array.Sort(item.times);
-                Array.Sort(item.allocations);
-                double p90 = item.times[(int)Math.Ceiling(Rounds * 0.9) - 1];
-                results.WriteLine($"{scenario},{item.mode},{names[item.method]},{item.degree},{Universe},{x.Length},{y.Length},{z.Length},{hits},{item.times[Rounds / 2]:R},{p90:R},{item.expected},{item.allocations[Rounds / 2]}");
-            }
+
+            Write(scenario);
+            if (scenario != "random") return;
+            foreach (var column in new[] { x, y, z })
+                Array.Sort(column, (left, right) => left.Id.CompareTo(right.Id));
+            Write("sorted");
         }
+    }
+
+    public static void Run(string path)
+    {
+        using var reader = new BinaryReader(File.OpenRead(path));
+        int universe = reader.ReadInt32();
+        int a = reader.ReadInt32(), b = reader.ReadInt32(), c = reader.ReadInt32();
+        if (a < 0 || b < 0 || c < 0 || reader.BaseStream.Length != 16 + 8 * ((long)a + b + c))
+            throw new InvalidDataException("条目数量与文件长度不符。");
+
+        Entry[] ReadColumn(int count)
+        {
+            var entries = new Entry[count];
+            for (int i = 0; i < count; i++)
+                entries[i] = new Entry(reader.ReadInt32(), reader.ReadInt32());
+            return entries;
+        }
+
+        Entry[] x = ReadColumn(a), y = ReadColumn(b), z = ReadColumn(c);
+        long start = Stopwatch.GetTimestamp();
+        var snapshot = new JoinSnapshot(universe, x, y, z);
+        long build = Stopwatch.GetTimestamp() - start;
+        for (int i = 0; i < 3; i++) snapshot.Query();
+
+        var samples = new (long Ticks, long Sum)[15];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            start = Stopwatch.GetTimestamp();
+            long sum = snapshot.Query();
+            samples[i] = (Stopwatch.GetTimestamp() - start, sum);
+        }
+
+        static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Stopwatch.Frequency);
+        for (int i = 0; i < samples.Length; i++)
+            Console.WriteLine($"SparseJoinBench,{Ns(build)},{snapshot.Count},{i},{Ns(samples[i].Ticks)},{samples[i].Sum}");
     }
 }

@@ -2,9 +2,8 @@ bin/
 obj/
 .vs/
 *.user
-/results.csv
-/samples.csv
-/million.csv
-/million-samples.csv
-/report.html
+.bench/
+target/
+*.bin
+/reference.csv
 __pycache__/
