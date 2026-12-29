@@ -1,0 +1,72 @@
+namespace SparseJoin;
+
+/// <summary>单写者可复用的查询构造器。每次构建均冻结当前列选择。</summary>
+public sealed class Selection
+{
+    private readonly World world;
+    private readonly Column[] required;
+    private Column[] any = [];
+    private Column[] excluded = [];
+    private Column[] projected;
+    private IntersectionCache? cache;
+
+    internal Selection(World world, Column[] required)
+    {
+        this.world = world;
+        this.required = required;
+        projected = required;
+    }
+
+    private void ValidateFilter(Column[] fields)
+    {
+        world.ValidateColumns(fields);
+        foreach (var field in fields)
+            if (required.Contains(field) || any.Contains(field) || excluded.Contains(field))
+                throw new ArgumentException("同一列不能重复参与筛选。", nameof(fields));
+    }
+
+    /// <summary>追加可选列，所有可选列中至少须具有一列。</summary>
+    public Selection Any(params Column[] choices)
+    {
+        ValidateFilter(choices);
+        any = [.. any, .. choices];
+        return this;
+    }
+
+    /// <summary>追加排除列，命中任一排除列的实体均不返回。</summary>
+    public Selection Exclude(params Column[] excluded)
+    {
+        ValidateFilter(excluded);
+        this.excluded = [.. this.excluded, .. excluded];
+        return this;
+    }
+
+    /// <summary>将投影替换为必需列的子集。默认投影全部必需列，空参数只保留实体身份。</summary>
+    public Selection Project(params Column[] fields)
+    {
+        world.ValidateColumns(fields, allowEmpty: true);
+        foreach (var field in fields)
+            if (!required.Contains(field)) throw new ArgumentException("只能投影必需列。", nameof(fields));
+        projected = (Column[])fields.Clone();
+        return this;
+    }
+
+    /// <summary>指定由调用者管理的缓存，其列必须全部属于必需列。</summary>
+    public Selection Use(IntersectionCache cache)
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        cache.Validate();
+        foreach (var member in cache.Columns)
+            if (!required.Contains(member)) throw new ArgumentException("缓存列必须属于必需列。", nameof(cache));
+        this.cache = cache;
+        return this;
+    }
+
+    /// <summary>构建独立查询，后续修改构造器不会改变已构建的查询。</summary>
+    public Query Build(QueryOptions? options = null)
+    {
+        cache?.Validate();
+        // 构造器只会替换数组，绝不改写已经交给查询的元素。
+        return new Query(world, required, any, excluded, projected, cache, options ?? new QueryOptions());
+    }
+}

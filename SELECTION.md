@@ -1,6 +1,6 @@
 # 如何选出十个对照项目
 
-[返回实验结果](README.md) · [依赖版本和构建命令](BENCHMARKS.md)
+[通用库复测](PAPER.md) · [原实验](COMPARISON.md) · [依赖版本和构建命令](BENCHMARKS.md)
 
 ## 候选范围
 

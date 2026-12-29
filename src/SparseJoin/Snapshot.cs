@@ -1,0 +1,164 @@
+using System.Numerics;
+
+namespace SparseJoin;
+
+// 快照只保存世界的身份令牌和槽位，不通过列句柄延长可变世界的生命周期。
+internal sealed class Projection
+{
+    internal readonly object Identity;
+    private readonly Dictionary<int, int> positions;
+
+    internal Projection(object identity, Column[] fields)
+    {
+        Identity = identity;
+        positions = new Dictionary<int, int>(fields.Length);
+        for (int i = 0; i < fields.Length; i++) positions.Add(fields[i].Slot, i);
+    }
+
+    internal int Position(Column column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (!ReferenceEquals(column.World.Identity, Identity) || !positions.TryGetValue(column.Slot, out int index))
+            throw new ArgumentException("列不属于此快照的投影。", nameof(column));
+        return index;
+    }
+}
+
+// 仅列值改变时，行、代际和查找表作为整体复用。
+internal sealed class RowIndex
+{
+    internal readonly int[] Ids;
+    internal readonly uint[] Generations;
+    private readonly int start;
+    private readonly ulong[] bitmap = [];
+    private readonly int[] index = [];
+
+    internal RowIndex(int start, int[] ids, uint[] generations, LookupMode lookup, ulong[] words)
+    {
+        this.start = start;
+        Ids = ids;
+        Generations = generations;
+        if (ids.Length == 0) return;
+        if (lookup == LookupMode.Rank)
+        {
+            // words 是写者复用的工作区，不能直接发布。
+            bitmap = (ulong[])words.Clone();
+            index = new int[words.Length];
+            int prefix = 0;
+            for (int i = 0; i < words.Length; i++)
+            {
+                index[i] = prefix;
+                prefix += BitOperations.PopCount(words[i]);
+            }
+        }
+        else if (lookup == LookupMode.Dense)
+        {
+            index = new int[words.Length * 64];
+            for (int i = 0; i < ids.Length; i++) index[ids[i] - start] = i + 1;
+        }
+    }
+
+    internal long Bytes => bitmap.LongLength * sizeof(ulong) + index.LongLength * sizeof(int);
+
+    internal int Find(int id)
+    {
+        if (Ids.Length == 0) return -1;
+        if (index.Length == 0) return Array.BinarySearch(Ids, id);
+        int local = id - start;
+        if (bitmap.Length == 0) return index[local] - 1;
+        int word = local >> 6;
+        ulong bit = 1UL << (local & 63);
+        ulong bits = bitmap[word];
+        return (bits & bit) == 0 ? -1 : index[word] + BitOperations.PopCount(bits & (bit - 1));
+    }
+}
+
+/// <summary>一个固定 ID 区间的不可变匹配行。各列、ID 和代际按同一升序排列。</summary>
+public sealed class Block
+{
+    private readonly Projection projection;
+    private readonly Array[] columns;
+    internal RowIndex Rows { get; }
+
+    internal Block(Projection projection, RowIndex rows, Array[] columns)
+    {
+        this.projection = projection;
+        Rows = rows;
+        this.columns = columns;
+    }
+
+    internal Array ColumnAt(int index) => columns[index];
+
+    /// <summary>本块的匹配行数，可能为零。</summary>
+    public int Count => Rows.Ids.Length;
+    /// <summary>匹配实体的绝对 ID。</summary>
+    public ReadOnlySpan<int> Ids => Rows.Ids;
+    /// <summary>与每行 ID 对应的快照代际。</summary>
+    public ReadOnlySpan<uint> Generations => Rows.Generations;
+
+    /// <summary>按块内行号恢复捕获时的实体句柄。写回世界前可用 World.IsAlive 检查代际。</summary>
+    public Entity GetEntity(int row)
+    {
+        if ((uint)row >= Count) throw new ArgumentOutOfRangeException(nameof(row));
+        return new Entity(projection.Identity, Rows.Ids[row], Rows.Generations[row]);
+    }
+
+    /// <summary>读取投影列。传入其他世界或未投影的列会抛出 ArgumentException。</summary>
+    public ReadOnlySpan<T> Read<T>(Column<T> column) where T : unmanaged =>
+        (T[])columns[projection.Position(column)];
+}
+
+/// <summary>一次完整发布的结果。读者可在世界继续写入或销毁实体后保留并查询它。</summary>
+public sealed partial class Snapshot
+{
+    private readonly int blockSize;
+    private readonly Projection projection;
+    private readonly Block[] blocks;
+
+    internal Snapshot(long version, int blockSize, Projection projection, Block[] blocks)
+    {
+        Version = version;
+        this.blockSize = blockSize;
+        this.projection = projection;
+        this.blocks = blocks;
+        foreach (var block in blocks)
+        {
+            Count += block.Count;
+            IndexBytes += block.Rows.Bytes;
+        }
+    }
+
+    /// <summary>构造本快照时的世界版本。</summary>
+    public long Version { get; }
+    /// <summary>总匹配行数。</summary>
+    public int Count { get; }
+    /// <summary>包含空块的块数。</summary>
+    public int BlockCount => blocks.Length;
+    /// <summary>非空块的位图与前缀或稠密索引字节数，含尾块填充，不含公共 ID、代际、列及对象头。</summary>
+    public long IndexBytes { get; }
+
+    /// <summary>按从零开始的块号取得数据，包含空块。</summary>
+    public Block GetBlock(int block)
+    {
+        if ((uint)block >= blocks.Length) throw new ArgumentOutOfRangeException(nameof(block));
+        return blocks[block];
+    }
+
+    /// <summary>按捕获时的世界身份、ID 和代际读取。实体不匹配返回 false，未投影列抛出 ArgumentException。</summary>
+    public bool TryGet<T>(Entity entity, Column<T> column, out T value) where T : unmanaged
+    {
+        int position = projection.Position(column);
+        if (ReferenceEquals(entity.Identity, projection.Identity))
+        {
+            var block = blocks[entity.Id / blockSize];
+            int row = block.Rows.Find(entity.Id);
+            if (row >= 0 && block.Generations[row] == entity.Generation)
+            {
+                value = ((T[])block.ColumnAt(position))[row];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+}

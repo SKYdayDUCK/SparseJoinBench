@@ -1,10 +1,12 @@
 # 复现十个开源 ECS 与只读快照的查询实验
 
-[研究问题与结论](README.md) · [候选项目筛选](SELECTION.md) · [快照实现](DESIGN.md) · [基准程序](baselines/) · [逐批计时](results/frameworks/samples.csv)
+[通用库复测](PAPER.md) · [原实验结论](COMPARISON.md) · [候选项目筛选](SELECTION.md) · [快照实现](DESIGN.md) · [基准程序](baselines/) · [逐批计时](results/frameworks/samples.csv)
 
-## 实验环境
+## 固定三列版本的实验环境
 
 采集机器为 AMD Ryzen 9 7945HX，16 核、32 个逻辑处理器，Windows x64。使用 .NET SDK 9.0.305、.NET 8.0.20、MSYS2 UCRT64 GCC 16.1.0、Rust 1.101.0（MSVC x64）、Go 1.27.5、Node.js 24.24.0 和 Python 3.12.9。C# 关闭分层编译。C、C++ 与 Rust 按本机可用指令集优化，编译产物应在目标机器上重新生成。
+
+通用库复测沿用相同的外部程序接口和输入文件。该轮 .NET 项目使用 SDK 10.0.100-rc.1.25451.107，目标运行时为 .NET 8.0.20。构建完以下依赖并定义参数数组后，按[研究报告第 12 节](PAPER.md)运行新版横评和间隔调用实验。
 
 ## 构建
 
@@ -71,7 +73,7 @@ python report.py .bench/official/summary.csv .bench/official/query.svg
 
 ## 各框架如何读取组件
 
-[首页的对照表](README.md)给出了十个上游项目和本仓库对应的调用代码。所有实现都通过实际查询取得 ID 和三列值。组或查询对象由框架自身管理。各适配程序没有预先保存每项乘积或最终结果。
+[原实验的对照表](COMPARISON.md)给出了十个上游项目和本仓库对应的调用代码。所有实现都通过实际查询取得 ID 和三列值。组或查询对象由框架自身管理。各适配程序没有预先保存每项乘积或最终结果。
 
 - [EnTT](https://github.com/skypjack/entt/tree/85c6bba014049b5de8fad49d25424df2f1f6a8c1) 默认给实体编号留 20 位，无法容纳本次 2,097,152 个实体。[适配程序](baselines/entt/main.cpp)使用官方支持的 64 位实体类型。三组件组可重新排列存储。
 - [Flecs](https://github.com/SanderMertens/flecs/tree/6566d4b7bdc597d0b74d5e0a4104d4ae6ac49402) 和 Ark 为框架本身保留了一些实体编号，查询时通过固定偏移还原输入 ID。Bevy 与 Ritmo 把原始 ID 存成额外的只读列。Bevy 在构建计时开始之前初始化工作线程池。其余实现直接读取实体编号或其中的索引。

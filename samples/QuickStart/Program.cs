@@ -1,0 +1,56 @@
+using SparseJoin;
+
+var world = new World(2048);
+var pos = world.Register<Position>("位置");
+var vel = world.Register<Velocity>("速度");
+var hp = world.Register<Health>("生命");
+var atk = world.Register<Attack>("攻击");
+var def = world.Register<Defense>("防御");
+var disabled = world.Register<Disabled>("禁用标记");
+
+// 战士具备五项战斗组件，斥候只满足移动查询。
+var warrior = world.Create(7);
+world.Set(warrior, pos, new Position(1, 2));
+world.Set(warrior, vel, new Velocity(3, 0));
+world.Set(warrior, hp, new Health(100, 100));
+world.Set(warrior, atk, new Attack(25));
+world.Set(warrior, def, new Defense(10));
+var scout = world.Create(12);
+world.Set(scout, pos, new Position(5, 6));
+world.Set(scout, vel, new Velocity(4, 1));
+world.Set(scout, hp, new Health(60, 60));
+
+// 两条查询复用相同的三个必要条件。战斗快照只复制位置和生命。
+using var shared = world.Cache(pos, vel, hp);
+var combatQuery = world.Select(pos, vel, hp, atk, def).Exclude(disabled).Project(pos, hp).Use(shared).Build();
+var movableQuery = world.Select(pos, vel, hp).Use(shared).Build();
+
+Console.WriteLine($"参战 {combatQuery.CountMatches()} 人，可移动 {movableQuery.CountMatches()} 人");
+Console.WriteLine($"交集缓存命中 {shared.Hits} 块，首次计算 {shared.Misses} 块");
+
+var before = combatQuery.Refresh();
+world.Set(warrior, hp, new Health(65, 100));
+combatQuery.Refresh();
+var after = combatQuery.Capture();
+if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
+    throw new InvalidOperationException("战士未进入战斗快照。");
+Console.WriteLine($"战士生命值从 {oldHp.Current} 变为 {newHp.Current}");
+
+for (int i = 0; i < after.BlockCount; i++)
+{
+    var block = after.GetBlock(i);
+    var positions = block.Read(pos);
+    var health = block.Read(hp);
+    for (int j = 0; j < block.Count; j++)
+        Console.WriteLine($"实体 {block.Ids[j]} 位于 ({positions[j].X}, {positions[j].Y})，生命 {health[j].Current}/{health[j].Max}");
+}
+
+world.Remove(warrior, pos);
+Console.WriteLine($"移除战士位置后，参战 {combatQuery.Refresh().Count} 人，可移动 {movableQuery.CountMatches()} 人");
+
+readonly record struct Position(float X, float Y);
+readonly record struct Velocity(float Dx, float Dy);
+readonly record struct Health(int Current, int Max);
+readonly record struct Attack(int Power);
+readonly record struct Defense(int Armor);
+readonly record struct Disabled(byte Flag);

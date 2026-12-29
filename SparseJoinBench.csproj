@@ -7,6 +7,6 @@
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="baselines/**/*.cs" />
+    <Compile Remove="baselines/**/*.cs;src/**/*.cs;tests/**/*.cs;samples/**/*.cs;experiments/**/*.cs" />
   </ItemGroup>
 </Project>

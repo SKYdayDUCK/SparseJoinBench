@@ -1,0 +1,21 @@
+{
+  "runs": 5,
+  "warmups": 3,
+  "rounds": 15,
+  "sleep_ms": 16,
+  "block_size": 65536,
+  "workers": 16,
+  "min_rows": 8192,
+  "kernel": "Int32Wide",
+  "modes": [
+    "auto",
+    "pool"
+  ],
+  "scenarios": [
+    "small",
+    "sparse",
+    "random",
+    "sorted"
+  ],
+  "input_sha256": "results/frameworks/SHA256SUMS"
+}

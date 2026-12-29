@@ -1,0 +1,197 @@
+namespace SparseJoin;
+
+/// <summary>实体身份由所属世界、编号及代数组成。销毁后同一编号可用于新实体。</summary>
+public readonly struct Entity : IEquatable<Entity>
+{
+    internal object? Identity { get; }
+    /// <summary>世界内从零开始的编号。</summary>
+    public int Id { get; }
+    /// <summary>同一编号从一开始的创建代数。</summary>
+    public uint Generation { get; }
+
+    internal Entity(object identity, int id, uint generation) =>
+        (Identity, Id, Generation) = (identity, id, generation);
+
+    /// <summary>比较世界身份、编号和代数。</summary>
+    public bool Equals(Entity other) =>
+        ReferenceEquals(Identity, other.Identity) && Id == other.Id && Generation == other.Generation;
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is Entity other && Equals(other);
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Identity, Id, Generation);
+    /// <summary>判断是否为同一个实体。</summary>
+    public static bool operator ==(Entity left, Entity right) => left.Equals(right);
+    /// <summary>判断是否为不同实体。</summary>
+    public static bool operator !=(Entity left, Entity right) => !left.Equals(right);
+}
+
+/// <summary>固定容量的单写者世界。世界、查询和缓存操作串行执行，并发读者使用已发布的快照。</summary>
+public sealed class World
+{
+    private readonly List<Column> columns = [];
+    private readonly uint[] generations;
+    private int liveCount;
+    internal object Identity { get; } = new();
+    internal Entity[] Entities { get; }
+    internal int BlockCount { get; }
+    internal bool PersistentBitmaps { get; }
+
+    /// <summary>编号上界，不含该值。</summary>
+    public int Capacity => Entities.Length;
+    /// <summary>每块覆盖的实体编号数。</summary>
+    public int BlockSize { get; }
+    /// <summary>创建、销毁、写入及成功移除成员时递增的数据版本。</summary>
+    public long Version { get; private set; }
+
+    /// <summary>容量必须为正，块大小为 64 的正整数倍。关闭常驻位图时按需从布尔成员表生成位图。</summary>
+    public World(int capacity, int blockSize = 1024, bool persistentBitmaps = true)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+        if (blockSize < 64 || blockSize % 64 != 0)
+            throw new ArgumentOutOfRangeException(nameof(blockSize));
+        BlockSize = blockSize;
+        BlockCount = (capacity - 1) / blockSize + 1;
+        PersistentBitmaps = persistentBitmaps;
+        Entities = new Entity[capacity];
+        generations = new uint[capacity];
+    }
+
+    /// <summary>创建常驻位图世界，所有编号均已创建第一代实体，初始版本等于容量。</summary>
+    public static World CreateDense(int capacity, int blockSize = 1024)
+    {
+        var world = new World(capacity, blockSize);
+        Array.Fill(world.generations, 1u);
+        for (int id = 0; id < capacity; id++)
+            world.Entities[id] = new Entity(world.Identity, id, 1);
+        world.liveCount = capacity;
+        world.Version = capacity;
+        return world;
+    }
+
+    /// <summary>返回指定编号当前存活的实体句柄。编号越界或空闲时抛出异常。</summary>
+    public Entity GetEntity(int id)
+    {
+        if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
+        var entity = Entities[id];
+        if (entity.Generation == 0) throw new InvalidOperationException("该编号没有存活的实体。");
+        return entity;
+    }
+
+    /// <summary>注册一个独立的列句柄，同一类型可注册多次。</summary>
+    public Column<T> Register<T>(string name) where T : unmanaged =>
+        Import<T>(name, ReadOnlySpan<ComponentEntry<T>>.Empty);
+
+    /// <summary>
+    /// 单写者按当前存活实体的编号批量新建一列，串行执行，不接收延迟命令。
+    /// 编号重复、越界或空闲时整列拒绝，世界版本不变。非空列成功发布时版本递增一次，
+    /// 空列等同于注册。名称不能为 null、空字符串或纯空白。
+    /// </summary>
+    public Column<T> Import<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries) where T : unmanaged
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var column = new Column<T>(this, name, columns.Count);
+        long version = entries.IsEmpty ? Version : checked(Version + 1);
+        bool dense = liveCount == Capacity;
+        // 未发布列的成员表同时用于查重，所有条目通过校验后才提交版本和列。
+        foreach (ref readonly var entry in entries)
+        {
+            int id = entry.Id;
+            if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(entries), id, "实体编号越界。");
+            if (!dense && Entities[id].Generation == 0) throw new InvalidOperationException($"编号 {id} 没有存活的实体。");
+            if (column.Contains(id)) throw new ArgumentException($"实体编号 {id} 重复。", nameof(entries));
+            column.ChangeMembership(id, true, version);
+            column.Values[id] = entry.Value;
+        }
+        columns.Add(column);
+        Version = version;
+        return column;
+    }
+
+    /// <summary>在空闲编号处创建不含任何列的实体。代数耗尽时拒绝复用。</summary>
+    public Entity Create(int id)
+    {
+        if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
+        if (Entities[id].Generation != 0) throw new InvalidOperationException("该编号已被占用。");
+        uint generation = checked(generations[id] + 1);
+        Version = checked(Version + 1);
+        generations[id] = generation;
+        liveCount++;
+        return Entities[id] = new Entity(Identity, id, generation);
+    }
+
+    /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
+    public bool IsAlive(Entity entity) => entity.Identity == Identity && Entities[entity.Id] == entity;
+
+    private void RequireAlive(Entity entity)
+    {
+        if (entity.Identity != Identity) throw new ArgumentException("实体不属于本世界。", nameof(entity));
+        if (!IsAlive(entity)) throw new InvalidOperationException("实体已失效。");
+    }
+
+    /// <summary>销毁当前实体并移除其所有列成员。</summary>
+    public void Destroy(Entity entity)
+    {
+        RequireAlive(entity);
+        Version = checked(Version + 1);
+        foreach (var column in columns)
+            if (column.Contains(entity.Id)) column.ChangeMembership(entity.Id, false, Version);
+        Entities[entity.Id] = default;
+        liveCount--;
+    }
+
+    /// <summary>添加成员或更新已有值。仅改值时保留成员版本。</summary>
+    public void Set<T>(Entity entity, Column<T> column, T value) where T : unmanaged
+    {
+        RequireAlive(entity);
+        RequireColumn(column);
+        Version = checked(Version + 1);
+        int id = entity.Id;
+        if (column.Contains(id)) column.ValueStamps[id / BlockSize] = Version;
+        else column.ChangeMembership(id, true, Version);
+        column.Values[id] = value;
+    }
+
+    /// <summary>移除指定列成员。成员本来就不存在时返回 false，版本不变。</summary>
+    public bool Remove<T>(Entity entity, Column<T> column) where T : unmanaged
+    {
+        RequireAlive(entity);
+        RequireColumn(column);
+        if (!column.Contains(entity.Id)) return false;
+        Version = checked(Version + 1);
+        column.ChangeMembership(entity.Id, false, Version);
+        return true;
+    }
+
+    private void RequireColumn(Column column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (column.World != this) throw new ArgumentException("列不属于本世界。", nameof(column));
+    }
+
+    internal void ValidateColumns(Column[] fields, bool allowEmpty = false)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        if (!allowEmpty && fields.Length == 0) throw new ArgumentException("至少指定一列。", nameof(fields));
+        for (int i = 0; i < fields.Length; i++)
+        {
+            RequireColumn(fields[i]);
+            if (Array.IndexOf(fields, fields[i], 0, i) >= 0)
+                throw new ArgumentException("不能重复指定同一列。", nameof(fields));
+        }
+    }
+
+    /// <summary>开始查询，要求实体具有全部指定列。</summary>
+    public Selection Select(params Column[] required)
+    {
+        ValidateColumns(required);
+        return new Selection(this, (Column[])required.Clone());
+    }
+
+    /// <summary>为常驻位图创建调用者持有的交集缓存，使用完毕后由调用者释放。</summary>
+    public IntersectionCache Cache(params Column[] columns)
+    {
+        ValidateColumns(columns);
+        if (!PersistentBitmaps) throw new NotSupportedException("交集缓存需要常驻位图。");
+        return new IntersectionCache(this, (Column[])columns.Clone());
+    }
+}

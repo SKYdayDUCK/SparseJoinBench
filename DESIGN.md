@@ -1,6 +1,6 @@
 # 三列组件怎样组成一份只读快照
 
-[实验结果](README.md) · [实现](JoinSnapshot.cs) · [验证用例](Checks.cs)
+[通用库指南](GUIDE.md) · [固定三列实验](COMPARISON.md) · [实现](JoinSnapshot.cs) · [验证用例](Checks.cs)
 
 ## 1　把求交从每次查询移到构建阶段
 

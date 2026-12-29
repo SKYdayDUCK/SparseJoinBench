@@ -1,0 +1,7 @@
+{
+  "workers": 16,
+  "min_rows": 8192,
+  "external": true,
+  "block_size": 65536,
+  "runs": 16
+}
