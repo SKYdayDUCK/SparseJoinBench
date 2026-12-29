@@ -1,4 +1,4 @@
-"""在临时源码副本中控制后台领取时机，验证提交者接手、跨批唤醒和关闭。"""
+"""在临时源码副本中控制后台领取时机，并模拟 Prepare 的第二个后台线程启动失败。"""
 
 from pathlib import Path
 import shutil
@@ -8,6 +8,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "SparseJoin"
 ANCHOR = "                int observed = Interlocked.CompareExchange(ref slot.State, Ready, Offered);"
+START = "            threads[index].UnsafeStart();"
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -24,7 +25,9 @@ using SparseJoin;
 using var watchdog = new Timer(_ => Environment.FailFast("受控调度超时"), null, 30000, Timeout.Infinite);
 Exercise(false);
 Exercise(true);
-Console.WriteLine("接手、异常恢复、跨批领取及关闭校验通过。");
+PrepareFailure(true);
+PrepareFailure(false);
+Console.WriteLine("接手、跨批领取、模拟启动失败后的重试及关闭校验通过。");
 
 static void Check(bool ok, string message)
 {
@@ -104,11 +107,74 @@ static void Exercise(bool shutdown)
     finally { Gate.Release.Set(); }
 }
 
+static void PrepareFailure(bool retry)
+{
+    static void ExpectBusy(Action action)
+    {
+        try { action(); }
+        catch (InvalidOperationException error) when (error is not ObjectDisposedException) { return; }
+        throw new InvalidOperationException("Prepare 期间未拒绝并发操作");
+    }
+
+    var world = World.CreateDense(192, 64);
+    var column = world.Import<int>("值", [new(0, 1), new(64, 2), new(128, 4)]);
+    var snapshot = world.Select(column).Build().Refresh();
+    using var pool = new SnapshotWorkers(3, WorkerWaitMode.Park);
+    Gate.Entered.Reset();
+    Gate.Release.Reset();
+    Gate.FailStart = true;
+    var loading = Task.Run(() => pool.Prepare(3));
+    try
+    {
+        Gate.Wait(Gate.Entered);
+        ExpectBusy(() => pool.Sum(snapshot, b => b.Count));
+        ExpectBusy(() => pool.Prepare(1));
+        ExpectBusy(pool.Dispose);
+    }
+    finally { Gate.Release.Set(); }
+
+    try
+    {
+        loading.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        throw new InvalidOperationException("模拟启动异常未传播");
+    }
+    catch (SimulatedStartFailure) { }
+    var first = Gate.Worker!;
+    Check(pool.StartedWorkers == 1 && first.IsAlive, "启动失败后未保留首个线程");
+    if (retry)
+    {
+        pool.Prepare(3);
+        Check(pool.StartedWorkers == 2, "重试未补足后台线程");
+        long sum = pool.Sum(snapshot, block =>
+        {
+            if (block == snapshot.GetBlock(0))
+                Check(Thread.CurrentThread == first, "重试未复用首个线程");
+            return block.Read(column)[0];
+        }, 1);
+        Check(sum == 7, "重试后求和错误");
+    }
+    pool.Dispose();
+    Check(!first.IsAlive, "释放后首个线程未退出");
+}
+
+sealed class SimulatedStartFailure : Exception { }
+
 static class Gate
 {
     public static readonly ManualResetEventSlim Entered = new();
     public static readonly ManualResetEventSlim Release = new();
     public static Thread? Worker;
+    public static bool FailStart;
+
+    // 仅在副本中模拟第二次启动前抛错，不触发操作系统资源耗尽。
+    public static void BeforeStart(Thread first)
+    {
+        FailStart = false;
+        Worker = first;
+        Entered.Set();
+        Wait(Release);
+        throw new SimulatedStartFailure();
+    }
 
     public static void Wait(ManualResetEventSlim signal)
     {
@@ -135,8 +201,11 @@ def main():
         text = workers.read_text(encoding="utf-8")
         if text.count(ANCHOR) != 1:
             raise ValueError("后台领取 CAS 锚点缺失或不唯一")
-        workers.write_text(text.replace(ANCHOR, "                Gate.BeforeClaim(index);\n" + ANCHOR),
-                           encoding="utf-8")
+        if text.count(START) != 1:
+            raise ValueError("后台线程启动锚点缺失或不唯一")
+        text = text.replace(ANCHOR, "                Gate.BeforeClaim(index);\n" + ANCHOR)
+        text = text.replace(START, "            if (index == 1 && Gate.FailStart) Gate.BeforeStart(threads[0]);\n" + START)
+        workers.write_text(text, encoding="utf-8")
         (root / "Schedule.csproj").write_text(PROJECT, encoding="utf-8")
         (root / "Program.cs").write_text(PROGRAM, encoding="utf-8")
         subprocess.run(["dotnet", "run", "-c", "Release"], cwd=root, check=True, timeout=120)

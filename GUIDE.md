@@ -343,6 +343,29 @@ using var intermittent = new SnapshotWorkers(
 
 [三列整数示例](src/SparseJoin/Int32Wide.cs)提供 `Int32Wide.Checksum`，优先使用 AVX-512F，否则转交 AVX2 或标量路径。线程组和向量计算可以分别选择。使用其他公式时，把上面的回调换成业务代码即可。
 
+### 在加载期间启动线程
+
+默认情况下，第一次并行求和会创建后台线程。如果已经知道即将使用的分区数量，可以提前请求启动线程，无需虚构一次计算。下面的 `LoadSnapshot()` 代表应用已有的独立加载工作。
+
+~~~csharp
+using var pool = SnapshotWorkers.ForHost(8, 1, WorkerWaitMode.Timed, 500);
+Task preparing = Task.Run(() => pool.Prepare(pool.Workers));
+Snapshot snapshot;
+try
+{
+    snapshot = LoadSnapshot();
+}
+finally
+{
+    await preparing;
+}
+long sum = pool.Sum(snapshot, totalHealth, minRowsPerWorker: 8192);
+~~~
+
+`Prepare(8)` 包含提交者，最多启动七个后台线程。参数在 1 和 `Workers` 之间。已经启动七个线程后再调用 `Prepare(4)`，不会把线程组缩小。后续 `Sum` 仍按照快照、最小分区行数和线程上限决定实际分区。快照很小时仍可串行运行。
+
+准备只请求启动，不读取快照、不调用求和函数，也不保证返回时线程都已经进入等待。调用 `Prepare` 时不能同时使用同一线程组计算、准备或释放。示例在 `finally` 中等待加载任务，是为了在数据加载失败时也能安全地释放线程组。如果应用从来没有足够的并行工作，提前启动只会增加成本。
+
 ### 提交者接手还没开始的分区
 
 如果 16 个分区共用 9 个可见的逻辑处理器，有的线程可能在提交者算完自己的区间时还没开始计算。可以让提交者检查剩余区间，把尚未领取的工作接过来。

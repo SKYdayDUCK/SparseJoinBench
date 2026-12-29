@@ -17,7 +17,7 @@ public enum WorkerWaitMode
 
 /// <summary>
 /// 供单一提交者重复使用的快照归并线程组。调用线程承担一个分区，其余线程按需启动并复用。
-/// 使用完毕必须释放。并发或重入提交、计算期间释放均抛出 InvalidOperationException。
+/// 使用完毕必须释放。准备和计算不可并发或重入，期间也不能释放，否则抛出 InvalidOperationException。
 /// </summary>
 public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
 {
@@ -128,6 +128,33 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
         threads = new Thread[slots.Length];
     }
 
+    private void Enter()
+    {
+        int prior = Interlocked.CompareExchange(ref state, Running, Idle);
+        ObjectDisposedException.ThrowIf(prior == Disposed, this);
+        if (prior != Idle) throw new InvalidOperationException("线程组正在准备或计算。");
+    }
+
+    /// <summary>
+    /// 提前请求启动指定分区所需的后台线程，不缩减或重启已有线程，不改变后续计算的分区数。
+    /// 返回仅保证启动请求成功，不保证所有线程已进入等待，也不绑定核心。部分启动失败后可重试或释放。
+    /// 可在独立加载任务中调用，提交计算或释放线程组前必须等待该任务完成。
+    /// </summary>
+    /// <param name="partitions">包含提交者在内的分区数，取值 1 至 <see cref="Workers"/>。</param>
+    public void Prepare(int partitions)
+    {
+        Enter();
+        try
+        {
+            if (partitions < 1 || partitions > Workers) throw new ArgumentOutOfRangeException(nameof(partitions));
+            EnsureStarted(partitions - 1);
+        }
+        finally
+        {
+            Volatile.Write(ref state, Idle);
+        }
+    }
+
     private void EnsureStarted(int required)
     {
         // 全部启动后才发布任务。失败时已启动的前缀仍归线程组所有，可复用或释放。
@@ -164,9 +191,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     private long SumCore(Snapshot snapshot, Func<Block, long>? compute, Func<int, Block, long>? indexed,
         int[]? selected, int count, int minRowsPerWorker)
     {
-        int prior = Interlocked.CompareExchange(ref state, Running, Idle);
-        ObjectDisposedException.ThrowIf(prior == Disposed, this);
-        if (prior != Idle) throw new InvalidOperationException("线程组正在计算。");
+        Enter();
         ExceptionDispatchInfo? error;
         ThreadInterruptedException? interrupted = null;
         long total;
@@ -350,7 +375,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     public void Dispose()
     {
         int prior = Interlocked.CompareExchange(ref state, Disposed, Idle);
-        if (prior == Running) throw new InvalidOperationException("计算期间不能释放线程组。");
+        if (prior == Running) throw new InvalidOperationException("准备或计算期间不能释放线程组。");
         if (prior == Idle) Shutdown(started);
     }
 

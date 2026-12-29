@@ -20,6 +20,8 @@ internal static class WorkerPolicyTests
         world.Set(world.GetEntity(192), column, -5);
         var changed = query.Refresh();
         CheckHost(snapshot);
+        foreach (bool assist in new[] { false, true })
+            Task.Run(() => CheckPrepare(snapshot, assist)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         void Verify(SnapshotWorkers pool)
         {
             Task.Run(() => CheckPolicy(snapshot, pool)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
@@ -51,6 +53,75 @@ internal static class WorkerPolicyTests
         Check(reserved.Workers == 1 && single.Workers == 1);
         Check(host.Sum(snapshot, b => b.Count, 1) == 4);
         Check(reserved.Sum(snapshot, b => b.Count, 1) == 4 && reserved.StartedWorkers == 0);
+    }
+
+    private static void CheckPrepare(Snapshot snapshot, bool assist)
+    {
+        using (var unused = new SnapshotWorkers(2, WorkerWaitMode.Park) { AllowCallerAssist = assist })
+        {
+            unused.Prepare(2);
+            Check(unused.StartedWorkers == 1 && unused.AssistedPartitions == 0);
+        }
+
+        using var pool = new SnapshotWorkers(5, WorkerWaitMode.Park) { AllowCallerAssist = assist };
+        Reject<ArgumentOutOfRangeException>(() => pool.Prepare(0));
+        Reject<ArgumentOutOfRangeException>(() => pool.Prepare(6));
+        pool.Prepare(1);
+        Check(pool.StartedWorkers == 0);
+        pool.Prepare(2);
+        Check(pool.StartedWorkers == 1);
+
+        // 加载线程退出后，实际提交者仍可使用已启动的线程。
+        Exception? failure = null;
+        var loader = new Thread(() =>
+        {
+            try { pool.Prepare(4); }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        loader.Start();
+        Check(loader.Join(TimeSpan.FromSeconds(5)));
+        if (failure != null) throw failure;
+        Check(pool.StartedWorkers == 3);
+        pool.Prepare(4);
+        pool.Prepare(1);
+        Check(pool.StartedWorkers == 3 && pool.AssistedPartitions == 0);
+
+        int calls = 0;
+        var caller = Thread.CurrentThread;
+        Check(pool.Sum(snapshot, block =>
+        {
+            Check(Thread.CurrentThread == caller);
+            calls++;
+            return block.Count;
+        }) == snapshot.Count);
+        Check(calls == snapshot.BlockCount && pool.AssistedPartitions == 0);
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var active = Task.Run(() => pool.Sum(snapshot, block =>
+        {
+            if (block == snapshot.GetBlock(snapshot.BlockCount - 1))
+            {
+                Reject<InvalidOperationException>(() => pool.Prepare(1));
+                entered.Set();
+                Check(release.Wait(TimeSpan.FromSeconds(5)));
+            }
+            Interlocked.Increment(ref calls);
+            return block.Count;
+        }, 1));
+        try
+        {
+            Check(entered.Wait(TimeSpan.FromSeconds(5)));
+            Reject<InvalidOperationException>(() => pool.Prepare(5));
+        }
+        finally { release.Set(); }
+        Check(active.GetAwaiter().GetResult() == snapshot.Count && pool.StartedWorkers == 3);
+        long assisted = pool.AssistedPartitions;
+        pool.Prepare(5);
+        Check(pool.StartedWorkers == 4 && pool.AssistedPartitions == assisted);
+        Check(calls == 2 * snapshot.BlockCount);
+        pool.Dispose();
+        Reject<ObjectDisposedException>(() => pool.Prepare(1));
     }
 
     private static void CheckPolicy(Snapshot snapshot, SnapshotWorkers workers)
