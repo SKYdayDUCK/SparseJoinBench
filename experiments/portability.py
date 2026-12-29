@@ -192,20 +192,23 @@ class Report:
         else:
             self.record("input-verification", "skipped", detail="生成器构建或运行失败")
 
+        manifest = "results/revision/native-release/publish-manifest.json"
         if ready:
             self.run("verify-current", [sys.executable, "experiments/FastRead/verify_current.py",
-                                        "results/current-compare", "--input", inputs])
+                                        "results/revision/current-compare", "--input", inputs,
+                                        "--publish-manifest", manifest])
         else:
             self.record("verify-current", "skipped", detail="正式输入未通过验证")
         self.run("verify-selectivity", [sys.executable, "experiments/FastRead/verify_selectivity.py",
-                                        "results/selectivity", "--publish-manifest",
-                                        "results/native-release/publish-manifest.json"])
+                                        "results/revision/selectivity", "--publish-manifest", manifest])
+        self.run("verify-selectivity-single", [sys.executable, "experiments/FastRead/verify_selectivity.py",
+                                               "results/revision/selectivity-single"])
 
         for name in ("Counting", "Layout", "CompactLayout", "ExecutionPolicy", "BatchWait"):
             project = f"experiments/{name}"
             built = self.build(project)
             needs_input = name in ("ExecutionPolicy", "BatchWait")
-            for mode in (("", "spin", "backends", "widths") if name == "ExecutionPolicy" else ("",)):
+            for mode in (("", "spin", "backends", "widths", "split") if name == "ExecutionPolicy" else ("",)):
                 label = name + ("-" + mode if mode else "")
                 dest = self.out / label
                 if not built or (needs_input and not ready):

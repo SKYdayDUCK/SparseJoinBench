@@ -1,0 +1,28 @@
+{
+  "suite": "all",
+  "runs": 5,
+  "platform": "Windows",
+  "architecture": "AMD64",
+  "logical_cpus": 32,
+  "sdk_version": "10.0.100-rc.1.25451.107",
+  "tfm": "net8.0",
+  "installed_netcore_app_versions": [
+    "7.0.20",
+    "8.0.15",
+    "8.0.20",
+    "9.0.9",
+    "10.0.0-rc.1.25451.107"
+  ],
+  "git_commit": "6b0f3f8b2c90a11732e343b6d1aff32232f433c9",
+  "source_scope": [
+    "src/SparseJoin",
+    "experiments/Ablations",
+    "experiments/run.py"
+  ],
+  "source_clean": true,
+  "sha256": {
+    "run.py": "2b7571e9185bf9047c1662da143d21f550ed90d782b474cba160bd8eb23142a0",
+    "Ablations.dll": "2526c920ec84f007ece329bfc27be627a56cf1d2dea06e384130e4d6326f7710",
+    "SparseJoin.dll": "d75adb3dc224488a0378a7e52f5d2ce2e00ab9e4db4991a63ee9d5c52591e48c"
+  }
+}

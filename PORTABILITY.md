@@ -49,7 +49,7 @@ python3 experiments/portability.py --out "$OUT/linux" --bench --aot
 ## 实验矩阵和判断方法
 
 1. **编译目标。** 在同一台机器上轮换自包含 JIT、通用 Native AOT。x64 且已确认支持 AVX2 才额外启用对应指令集，ARM64 可以单测本机目标。每组至少五个独立进程。进程总时间、首次建库、稳态全量读取、发布目录体积分别报告。单独标注常驻线程首次启动是否计入。
-2. **等待与合批。** 先跑直接挂起、短自旋和定时自旋，再复测自旋预算。记录实际间隔、首次查询、紧接调用、整批中位数和 P90。比较八个独立函数分别提交和一次合批，不能把访问顺序与调度同时变化的效果都算作唤醒收益。
+2. **等待与合批。** 先跑直接挂起、短自旋和定时自旋，再复测自旋预算。`ExecutionPolicy-split` 把后台线程等待提交和提交者等待完成分开配置。记录实际间隔、首次查询、紧接调用、整批中位数和 P90。比较八个独立函数分别提交和一次合批，不能把访问顺序与调度同时变化的效果都算作唤醒收益。
 3. **增量计算。** 同序列对比全量、串行增量、按变化行数并行增量、系统任务池和专用线程。保留每轮变化块数、实际重算块数、首次填充、写入、刷新、求和和 24 帧累计耗时。重点检查全量失效后的零变化帧和只改一块的帧。`widths` 组按相同实体 ID 更新，记录块宽、变化块中的实际行数、刷新分配量和耗时。
 4. **查询与内存。** 五组件计数区分同版本、只改值、删除部分成员和全部块变化。32 字节列比较集中 1%、随机 1% 和随机 50%，分别记录导入分配、值槽字节、首次刷新、删除及重新插入、点查与索引字节。进程峰值内存单列，不能用值槽代替。
 5. **外部对比。** 先在本地核验仓库中的 Windows 数据。只有云端确实构建了同版本的十个外部实现并完成相同输入校验，才另列 Linux 同轮排名。不要把 Linux 新数字除以旧 Windows 数字。若能运行外部对照，另做固定 65,536 个实体、每列 32,768 个成员的三组实验。分别让 64、8,192 和 32,768 行命中，按进程报告 CPU 时间、峰值 RSS 和总耗时。另按[线程数对照](experiments/FastRead/README.md)在同一台机器上测 1、2、4、8、16 的请求预算，记录并行度与可用核心配额。采集外部数据时优先用固定二进制轮换 16 轮，预算有限时至少 5 轮并标明。若已准备 Bevy、Flecs 和 EnTT，再按[更新对照](experiments/Mutation/README.md)分别运行集中改值、分散改值、移除和恢复组件。核验 1,200 条原始记录及 60 条汇总。换新目录加 `--widths` 比较六档块宽，再核对 3,600 条记录和 180 条汇总。按 1、9、73 次累计终点报告，写入和刷新只计一次。完整遍历结果与纯函数复用分开。缺少第三方环境时，内部对照仍然有效，外部排名注明未执行。
@@ -59,14 +59,36 @@ python3 experiments/portability.py --out "$OUT/linux" --bench --aot
 ## 复核已有结果和附加发布实验
 
 ```bash
-python3 experiments/FastRead/verify_current.py results/current-compare --input "$OUT/linux/input"
-python3 experiments/FastRead/verify_selectivity.py results/selectivity --publish-manifest results/native-release/publish-manifest.json
+python3 experiments/FastRead/verify_current.py results/revision/current-compare --input "$OUT/linux/input" --publish-manifest results/revision/native-release/publish-manifest.json
+python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity --publish-manifest results/revision/native-release/publish-manifest.json
 python3 experiments/FastRead/compare_publish.py "$OUT/linux/input" --out "$OUT/publish" --runs 5
 ```
 
 前两行分别核验四个固定场景和三个命中率场景，`--bench` 也会自动运行。默认克隆中没有大型输入文件，第一行通过 `--input` 指定本次生成的文件，确认 `input_binaries_verified` 为真。第二行要求 `avx2_manifest_verified` 为真。核验成功的标志是退出码为零且 JSON 中 `ok` 为真。早期采样只检查输入、顺序、结果与汇总，`lack of hashes` 表示没有为当次程序留存哈希，不能补写回执。第三行需先通过上一节的输入检查并安装原生构建依赖。在 glibc Linux 上按宿主体系结构选择目标。需要本机专用 AOT 时，按[构建与外部运行说明](experiments/FastRead/README.md)另选空目录，追加 `--local-isa`。在 x64 上先确认 AVX2 可用。回执与产物须来自同次发布。
 
-还可执行 `python3 experiments/FastRead/verify_selectivity.py results/selectivity-single`，检查延长批次后的单块实验。若十个框架已备齐，给横评和核验程序传入同一个 `--publish-manifest`。JIT 单独对照可省略回执。使用仓库外的结果目录，已有的 `results/current-compare` 只供核验，不可覆盖。
+还可执行 `python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity-single`，检查延长批次后的单块实验。若十个框架已备齐，给横评和核验程序传入同一个 `--publish-manifest`。JIT 单独对照可省略回执。使用仓库外的结果目录，已有的 `results/revision/current-compare` 只供核验，不可覆盖。
+
+### 复核逐项结果和更新实验
+
+~~~bash
+python3 experiments/scorecard.py --results results/revision --out "$OUT/scorecard"
+python3 experiments/FastRead/rounds.py --root results/revision --out "$OUT/rounds"
+python3 -B experiments/Mutation/verify.py --root results/revision
+dotnet build experiments/Ablations -c Release
+python3 experiments/run.py --suite all --runs 5 --out "$OUT/ablations"
+python3 -B experiments/Mutation/ablate.py --out "$OUT/ablation-mutation"
+~~~
+
+前三行只核验已发布的结果。比较 `counts.csv`、`details.csv` 和同轮胜负表与仓库的相应文件，按字段核对并允许换行符不同。其余命令在本机重新计时。AB/BA 复测须准备 [6a16401 基线和本版两个构建](experiments/Mutation/paired.md)。新旧版本都用同一 SDK，在同一平台上交替执行。另见[分项消融说明](experiments/Mutation/ablate.md)和[变更窗口实验](experiments/JournalWindow/README.md)。区分同一份快照反复重算与直接复用求和结果。外部框架没有单列刷新阶段，比较端到端时需计入本库刷新。
+
+### 在 CPU 受限的机器上复测
+
+~~~bash
+dotnet build experiments/WorkerBudget -c Release
+python3 -B experiments/WorkerBudget/run.py --input "$OUT/linux/input" --scenarios random sparse sorted small --runs 5 --out "$OUT/budgets"
+~~~
+
+[线程预算实验](experiments/WorkerBudget/README.md)会记录进程可见处理器、分区上限、实际分区和等待方式。固定 16 线程的原始实验照常运行，预算实验单列。用每进程中位数、P90 和最慢批次分别报告吞吐及抖动，不能按同一个查询的最快一次计时替换其他表的结果。不要修改预定场景顺序。若采集脚本的顺序不同，应保留核验失败原件，再用仓库脚本重新采集。
 
 ## 交付物
 

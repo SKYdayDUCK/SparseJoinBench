@@ -1,0 +1,74 @@
+{
+  "runs": 5,
+  "cases": [
+    [
+      1,
+      "Timed500"
+    ],
+    [
+      4,
+      "Timed500"
+    ],
+    [
+      4,
+      "Park"
+    ],
+    [
+      4,
+      "Adaptive"
+    ],
+    [
+      8,
+      "Timed500"
+    ],
+    [
+      8,
+      "Park"
+    ],
+    [
+      8,
+      "Adaptive"
+    ],
+    [
+      9,
+      "Timed500"
+    ],
+    [
+      9,
+      "Park"
+    ],
+    [
+      9,
+      "Adaptive"
+    ],
+    [
+      16,
+      "Timed500"
+    ],
+    [
+      16,
+      "Park"
+    ],
+    [
+      16,
+      "Adaptive"
+    ],
+    [
+      16,
+      "ForHost"
+    ]
+  ],
+  "mode": "bulk",
+  "block_size": 65536,
+  "min_rows": 8192,
+  "iterations": {
+    "random": 1
+  },
+  "input_sha256": {
+    "random": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034"
+  },
+  "sha256": {
+    "WorkerBudget.dll": "574b60d229c705e8bcd5a80d921b9fca0a79c2f79d6235d5fde240a4ff2e8a19",
+    "SparseJoin.dll": "0b74d8c2748286acef3ebbc5d7940f1a58025d4ab016d9c0cfcd42c5f481b14d"
+  }
+}

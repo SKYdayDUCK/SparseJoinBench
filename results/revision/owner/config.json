@@ -1,0 +1,104 @@
+{
+  "engines": [
+    "Full",
+    "Live",
+    "Bevy",
+    "EnTT",
+    "Flecs"
+  ],
+  "runs": 10,
+  "order": [
+    [
+      "Full",
+      "Live",
+      "Flecs",
+      "Bevy",
+      "EnTT"
+    ],
+    [
+      "Live",
+      "Bevy",
+      "Full",
+      "EnTT",
+      "Flecs"
+    ],
+    [
+      "Bevy",
+      "EnTT",
+      "Live",
+      "Flecs",
+      "Full"
+    ],
+    [
+      "EnTT",
+      "Flecs",
+      "Bevy",
+      "Full",
+      "Live"
+    ],
+    [
+      "Flecs",
+      "Full",
+      "EnTT",
+      "Live",
+      "Bevy"
+    ],
+    [
+      "EnTT",
+      "Bevy",
+      "Flecs",
+      "Live",
+      "Full"
+    ],
+    [
+      "Flecs",
+      "EnTT",
+      "Full",
+      "Bevy",
+      "Live"
+    ],
+    [
+      "Full",
+      "Flecs",
+      "Live",
+      "EnTT",
+      "Bevy"
+    ],
+    [
+      "Live",
+      "Full",
+      "Bevy",
+      "Flecs",
+      "EnTT"
+    ],
+    [
+      "Bevy",
+      "Live",
+      "EnTT",
+      "Full",
+      "Flecs"
+    ]
+  ],
+  "width": 256,
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "Mutation.dll": "1a19ddd7acd826a805084db3a4956c513a21e959ec8737b3e8f0e829e011aac5",
+    "SparseJoin.dll": "3a9a0d8adee017f66f63ee1a800c92f5c5b2f7072168c6316741ab86a6053a52",
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+  }
+}

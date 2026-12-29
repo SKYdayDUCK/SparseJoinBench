@@ -1,0 +1,59 @@
+{
+  "pairs": 8,
+  "order": [
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "AB",
+    "BA"
+  ],
+  "variant": "aot",
+  "suffix": [
+    "bulk",
+    "16",
+    "8192"
+  ],
+  "inputs": {
+    "small": {
+      "sha256": "8b57f6ad38e77e5875ff5c8fe4cda447ce22a1341f0d3d8d2a0f1d673244a384",
+      "hits": 8250,
+      "checksum": 745875398022,
+      "iterations": 128
+    },
+    "random": {
+      "sha256": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034",
+      "hits": 1056774,
+      "checksum": 1549207337307102804,
+      "iterations": 1
+    }
+  },
+  "publish": {
+    "rid": "win-x64",
+    "tfm": "net8.0",
+    "runtime_version": "8.0.34",
+    "sdk_version": "10.0.100-rc.1.25451.107",
+    "publish_args": [
+      "-c",
+      "Release",
+      "-f",
+      "net8.0",
+      "-r",
+      "win-x64",
+      "--self-contained",
+      "true",
+      "-p:RuntimeFrameworkVersion=8.0.34",
+      "-p:PublishAot=true"
+    ]
+  },
+  "baseline": {
+    "exe_sha256": "8e309a888a1ba54f2b7fa4f00bc0f537c12638cb0c8e8081ad367c25c114428f",
+    "manifest_sha256": "aded608a5d4d1c1b817f2cf4f5ad64d340dc8c33201aa0387a6fb73af6d797f7"
+  },
+  "candidate": {
+    "exe_sha256": "e31d76f4294cb8a33f88a93902306b6b207a94fbfe97cb38769c268cf20d02a2",
+    "manifest_sha256": "24afe3f6a7df08663d06858e22aa8398f05296862628660ece466476c8ccacb6"
+  }
+}

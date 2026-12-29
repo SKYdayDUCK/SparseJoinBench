@@ -1,0 +1,5 @@
+scenario,variant,runs,process_ms,build_ms,median_us,publish_bytes
+small,jit,5,177.5332,36.0004,2.20859375,74205390
+small,aot,5,72.4661,0.6729,17.71171875,1809994
+random,jit,5,662.9007,115.8994,28.0,74205390
+random,aot,5,496.3407,91.7409,286.9,1809994

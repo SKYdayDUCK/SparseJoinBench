@@ -1,0 +1,31 @@
+{
+  "sha256": {
+    "baseline": {
+      "JournalWindow.dll": "e77bf4093083366d9b3ff0cef1fc91abf05b78d8b9db357c46e165f518fdeec9",
+      "SparseJoin.dll": "5492f6055b1e36ae8c161f57fea81826aa43ac002c89b493b76ee1b8af2cfb25"
+    },
+    "current": {
+      "JournalWindow.dll": "ce8a0c2c25d2f23931c7ecd3e8189094318424ac6a58b8d8957b2c00a3b6097f",
+      "SparseJoin.dll": "2c569af502ac6b05ba7b989bddd4ecafe769bf4b2bd15401b535c39ec19ac56a"
+    }
+  },
+  "baseline": "b5b212f",
+  "pairs": 6,
+  "samples": 16,
+  "warmup": 4,
+  "entities": 262144,
+  "block_width": 256,
+  "writes": [
+    1,
+    32,
+    128,
+    256,
+    257
+  ],
+  "events": [
+    "repeat",
+    "spread",
+    "remove",
+    "restore"
+  ]
+}

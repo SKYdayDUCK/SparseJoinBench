@@ -1,0 +1,37 @@
+{
+  "rid": "win-x64",
+  "tfm": "net8.0",
+  "runtime_version": "8.0.34",
+  "sdk_version": "10.0.100-rc.1.25451.107",
+  "variants": {
+    "jit": {
+      "exe_sha256": "362e66471099746ff3e868ede735c6bcc93877da1853e18793aee8951b3cecf5",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34"
+      ]
+    },
+    "aot": {
+      "exe_sha256": "e31d76f4294cb8a33f88a93902306b6b207a94fbfe97cb38769c268cf20d02a2",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true"
+      ]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "engines": [
+    "Fast_bulk_JIT",
+    "Fast_single_JIT",
+    "Bevy",
+    "EnTT",
+    "Flecs",
+    "Entitas",
+    "Specs",
+    "EntityX",
+    "Ark",
+    "Ritmo",
+    "Frent",
+    "Goke"
+  ],
+  "runs": 5,
+  "iterations": {
+    "hits64": 2048,
+    "hits8192": 128,
+    "hits32768": 32
+  },
+  "batches": 15,
+  "mode": "bulk",
+  "workers": 16,
+  "min_rows": 8192,
+  "block_size": 65536,
+  "threads": 16,
+  "sha256": {
+    "jit_dll": "138001fbd2d8e320c44558cfcfc3b32f1794c513fe3c31691610797cdc7ac2d0",
+    "jit_library": "edcc35655846f2f71853abed94ccedc4a92ef391da8d7fbeb168c68c86d197ef"
+  },
+  "universe": 65536,
+  "hits": [
+    64,
+    8192,
+    32768
+  ],
+  "seed": 20261229,
+  "permutation": "ids = list(range(universe)); random.Random(seed).shuffle(ids)",
+  "columns": "X=Y=ids[:32768], Z=ids[:hits]+ids[32768:65536-hits], sorted by ID",
+  "value": "id % modulus + 1",
+  "moduli_xyz": [
+    251,
+    241,
+    239
+  ],
+  "single_check": true
+}

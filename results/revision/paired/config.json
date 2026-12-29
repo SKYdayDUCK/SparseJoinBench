@@ -1,0 +1,40 @@
+{
+  "runs": 6,
+  "widths": [
+    256,
+    512,
+    2048
+  ],
+  "modes": [
+    "Full",
+    "Delta"
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "order": [
+    "AB",
+    "BA"
+  ],
+  "sha256": {
+    "baseline": {
+      "Mutation.dll": "4c90fbca873d1927343090bb55778e7560bed6648a8b08802e7933d78ae30a5a",
+      "SparseJoin.dll": "648ec59bf683b00a1316ca456b9e6a0e7b3ea04c11ac8708629bb36490b2ef67"
+    },
+    "candidate": {
+      "Mutation.dll": "5e68db10b725ef114ad74e66ef073906d0317d8b0b194e5a775d6a709677c289",
+      "SparseJoin.dll": "d89821faccc11289295a640e7d2532f3fdcd55190650697409cb54cb51d1fca1"
+    }
+  }
+}

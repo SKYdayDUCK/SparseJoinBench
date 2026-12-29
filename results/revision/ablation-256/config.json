@@ -1,0 +1,56 @@
+{
+  "variants": [
+    "control",
+    "no_world_log",
+    "no_snapshot_changes",
+    "no_dense_copy",
+    "no_dense_rows",
+    "dictionary_projection"
+  ],
+  "modes": [
+    "Full",
+    "Delta"
+  ],
+  "width": 256,
+  "runs": 5,
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "control": {
+      "Mutation.dll": "b54ff58d3fe6503458836fbfe4a2166f7eb145918cd1532d78295bdda549d13c",
+      "SparseJoin.dll": "844dea573bc81d79f32893ac0070783af382bcebc0eff3a71c1bd3278cfd9f41"
+    },
+    "no_world_log": {
+      "Mutation.dll": "90f434403bf71d34e2994b4b07c480c9cbdd9fb4bb3ed173b97067fb630c5c15",
+      "SparseJoin.dll": "cb60771f5f9107a8669f716a43860897a2369c3d9e841c9fd9c3c07deb205e1d"
+    },
+    "no_snapshot_changes": {
+      "Mutation.dll": "54c4bb2859443a704d6bd18eccabd5f76747dd6f4e6dd70d8e146d04fc9998fc",
+      "SparseJoin.dll": "8df779c4cbc867aa858947b1fa19afbbe003d90813b97d8d15e4ac6a5478cbff"
+    },
+    "no_dense_copy": {
+      "Mutation.dll": "ae58c89274558c58eec7456cf90521b5382b338a0846930b5a73c42726f713a5",
+      "SparseJoin.dll": "2c249b06fb30c35b55fd3d85f3d4a9ab04e2298031017b75cc82244df286143a"
+    },
+    "no_dense_rows": {
+      "Mutation.dll": "f61884ad6494f39741597f9121cdc866ae8cda4ed5ffdc3de605764037762529",
+      "SparseJoin.dll": "84b9fb370de6a4a580cc2fa6d3f9efa677866756bea9d33b9973b66b8408f4e0"
+    },
+    "dictionary_projection": {
+      "Mutation.dll": "c1ab0ebd2651aa2d0d021bdfef1e8c74e47a4ad4e39e5fc0257cd42005f26580",
+      "SparseJoin.dll": "71fc510fc5436001f896440f666165c7c1699098eced25fe9fab71a0ea9b76ec"
+    }
+  }
+}

@@ -80,8 +80,9 @@ python3 experiments/FastRead/verify_selectivity.py .bench/selectivity
 若已准备 AVX2，给第一条命令加上与上文一致的 `--aot-exe` 和 `--publish-manifest`，给核验命令加上同一份 `--publish-manifest`。Windows 上使用 `python`。仓库收录的结果可直接离线检查。默认克隆不含二进制输入，此时第一个核验器会返回 `input_binaries_verified: false`，只核对输入清单、参考表、每批记录和汇总。生成原始数据后追加 `--input .bench/native-input` 即可同时核验四份二进制文件。
 
 ```bash
-python3 experiments/FastRead/verify_current.py results/current-compare
-python3 experiments/FastRead/verify_selectivity.py results/selectivity --publish-manifest results/native-release/publish-manifest.json
+python3 experiments/FastRead/verify_current.py results/revision/current-compare --publish-manifest results/revision/native-release/publish-manifest.json
+python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity --publish-manifest results/revision/native-release/publish-manifest.json
+python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity-single
 ```
 
 65,536 个 ID 按固定种子排列。X、Y 均取前半，Z 取前 h 个与后半的前 32,768 − h 个。三列分别按 ID 排序，值取 ID 对 251、241、239 的余数再加 1。交集恰有 h 个 ID，取 64、8,192 或 32,768。每批执行 32 次，按轮换顺序重复五轮。该输入只含一个块，SparseJoin 在调用线程读取。
@@ -99,3 +100,7 @@ python3 experiments/FastRead/thread_scaling.py --input .bench/native-input --rus
 第一项按三档命中各执行 2,048、128、32 次每批。比较同一 DLL 中的两个 JIT 调用方式和十个外部实现。直接调用的边界见[单块示例](TinyRead.md)。不接受 AOT 参数。
 
 第三项输入与上文相同，`RUST_EXE` 指向[使用 Bevy 和 Specs 的调用程序](../../baselines/rust/src/main.rs)的 Release 产物。每档请求 1、2、4、8、16 个线程，先校验两组输入的 SHA256 和参考值。对 SparseJoin 设置并行度上限，对 Rust 设置 RAYON_NUM_THREADS。各库可以实际采用更少的线程，硬件没有绑核。
+
+## 复核每轮排名
+
+[同轮比较](rounds.md)从原始批次计算各个程序的中位数与 P90，并在每一轮里分别比较建库和查询。该分析与按五次进程统计值的中位数排名互为补充。[跨平台复现实验](../../PORTABILITY.md)说明如何重新生成正式输入并校验二进制内容。

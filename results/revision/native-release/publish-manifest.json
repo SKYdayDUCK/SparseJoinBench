@@ -1,0 +1,69 @@
+{
+  "rid": "win-x64",
+  "tfm": "net8.0",
+  "runtime_version": "8.0.34",
+  "sdk_version": "10.0.100-rc.1.25451.107",
+  "variants": {
+    "jit": {
+      "exe_sha256": "5b0969023a57ce56d199d4b63026a3c321a103804c1aa139bb3462988a11ccf6",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34"
+      ]
+    },
+    "aot": {
+      "exe_sha256": "8e309a888a1ba54f2b7fa4f00bc0f537c12638cb0c8e8081ad367c25c114428f",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true"
+      ]
+    },
+    "avx2": {
+      "exe_sha256": "0a31c2360698fd3fedb7a336204dba623b021878e4fb0d5a0acfacd10525cb37",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=avx2"
+      ]
+    },
+    "native": {
+      "exe_sha256": "4182b1c9ca938460baab4a290b4e1915d613e46c22ac71f888bba5a30848e516",
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=native"
+      ]
+    }
+  }
+}

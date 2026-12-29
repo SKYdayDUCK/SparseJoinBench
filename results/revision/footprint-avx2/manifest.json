@@ -1,0 +1,65 @@
+{
+  "rid": "win-x64",
+  "tfm": "net8.0",
+  "runtime_version": "8.0.34",
+  "sdk_version": "10.0.100-rc.1.25451.107",
+  "variants": {
+    "default": {
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=avx2"
+      ],
+      "exe_sha256": "6035b5fe7c5eb71c794bccf8a68165590f7388b5aa1486f68425f8f3d1a0bd05",
+      "exe_bytes": 1655296,
+      "publish_bytes": 1685578
+    },
+    "size": {
+      "publish_args": [
+        "-c",
+        "Release",
+        "-f",
+        "net8.0",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-p:RuntimeFrameworkVersion=8.0.34",
+        "-p:PublishAot=true",
+        "-p:IlcInstructionSet=avx2",
+        "-p:FootprintSize=true"
+      ],
+      "exe_sha256": "ba1241054ea898ed33744ad8cef9519ce55fb9e33b4912796e0fe185e560c71f",
+      "exe_bytes": 1328128,
+      "publish_bytes": 1358410
+    }
+  },
+  "size_options": {
+    "OptimizationPreference": "Size",
+    "InvariantGlobalization": true
+  },
+  "runs": 5,
+  "stages": [
+    "main",
+    "read",
+    "import",
+    "snapshot",
+    "full"
+  ],
+  "iterations": 32,
+  "seed": 20261229,
+  "mode": "bulk",
+  "block_size": 65536,
+  "workers": 16,
+  "min_rows": 8192,
+  "warmup_batches": 3,
+  "batches": 15
+}

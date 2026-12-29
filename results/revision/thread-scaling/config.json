@@ -1,0 +1,40 @@
+{
+  "runs": 5,
+  "engines": [
+    "Fast_bulk_JIT",
+    "Bevy",
+    "Specs"
+  ],
+  "workers": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "workers_kind": "requested_limit",
+  "iterations": {
+    "random": 1,
+    "sparse": 16
+  },
+  "mode": "bulk",
+  "min_rows": 8192,
+  "block_size": 65536,
+  "inputs": {
+    "random": {
+      "sha256": "b032343a9f3fcc8ece5828e76d0e2aac7b11638d4bd13c0249cfa30d3bb72034",
+      "hits": 1056774,
+      "checksum": 1549207337307102804
+    },
+    "sparse": {
+      "sha256": "c1ad59c5b47f1476b4909ebc0b4f0f1068c039aee8a05999800e70a6dc138fa9",
+      "hits": 25347,
+      "checksum": 9299251386202061
+    }
+  },
+  "sha256": {
+    "jit_dll": "23ec3eab91fd00711c481d085cc6f94f9eec9954723df5ab08b9dd0114140d6d",
+    "jit_library": "d89821faccc11289295a640e7d2532f3fdcd55190650697409cb54cb51d1fca1",
+    "rust": "667011fe469467f1679f3d08707ccc145c2d6461138131b9ddec85f86fb015d0"
+  }
+}
