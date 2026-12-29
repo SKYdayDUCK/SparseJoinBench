@@ -3,9 +3,10 @@ using System.Globalization;
 using Entitas;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 2 || !ScaleBench.TryIterations(args[1], out int iterations))
+if (args is ["--mutation"]) return EntitasMutation.Run();
+if (args.Length != 2 || args[0] == "--mutation" || !ScaleBench.TryIterations(args[1], out int iterations))
 {
-    Console.Error.WriteLine("用法：EntitasBench <file.bin> <iterations:1..4096>");
+    Console.Error.WriteLine("用法：EntitasBench <file.bin> <iterations:1..4096> 或 EntitasBench --mutation");
     return 2;
 }
 

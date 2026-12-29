@@ -30,6 +30,12 @@ def hashes(files):
     return {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in files.items()}
 
 
+def williams(engines):
+    # 偶数组 Williams 设计，同轮相邻有序对在十二轮中各出现一次。
+    first = (0, 1, 11, 2, 10, 3, 9, 4, 8, 5, 7, 6)
+    return [[engines[(i + shift) % 12] for i in first] for shift in range(12)]
+
+
 def measure(args, out):
     external = {"Bevy": args.bevy.resolve(), "EnTT": args.entt.resolve(), "Flecs": args.flecs.resolve()}
     if args.native:
@@ -52,9 +58,7 @@ def measure(args, out):
         settings[name] = {"entry": name, "args": []}
 
     engines = list(commands)
-    # 偶数组 Williams 设计，同轮相邻有序对在十二轮中各出现一次。
-    first = (0, 1, 11, 2, 10, 3, 9, 4, 8, 5, 7, 6)
-    order = [[engines[(i + shift) % 12] for i in first] for shift in range(12)]
+    order = williams(engines)
     config = {"engines": engines, "groups": settings, "runs": len(order), "order": order,
               "entities": mutation.N, "events": mutation.EVENTS, "batches": mutation.BATCHES,
               "writes_per_step": 32, "warmup_steps": 4, "measured_cycles": 3, "sha256": hashes(files)}
@@ -65,6 +69,13 @@ def measure(args, out):
     artifact = "Mutation" if args.native else "SparseJoin.dll"
     if config["sha256"][f"baseline/{artifact}"] == config["sha256"][f"current/{artifact}"]:
         raise ValueError(f"基线与当前 {artifact} 相同，请检查构建目录")
+    collect(out, engines, order, external, lambda name: process_metrics.run(commands[name], None))
+    if hashes(files) != config["sha256"]:
+        raise ValueError("测量前后产物哈希发生变化")
+    (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+
+def collect(out, engines, order, external, execute):
     expected = mutation.reference()
     groups = {(engine, event, reads): [] for engine in engines for event in mutation.EVENTS for reads in (1, 9, 73)}
     with (out / "raw.csv").open("x", encoding="utf-8", newline="") as raw_file, \
@@ -76,7 +87,7 @@ def measure(args, out):
         for run, sequence in enumerate(order, 1):
             for position, engine in enumerate(sequence, 1):
                 print(f"{run}/{len(order)} {engine}", flush=True)
-                output, wall, cpu, peak = process_metrics.run(commands[engine], None)
+                output, wall, cpu, peak = execute(engine)
                 key = [run, position, engine]
                 if not (0 < wall < math.inf and 0 <= cpu < math.inf and peak > 0):
                     raise ValueError(f"{key} 进程指标无效")
@@ -100,9 +111,6 @@ def measure(args, out):
             if len(rows) != len(order):
                 raise ValueError(f"{key} 进程轮数不符")
             writer.writerow([*key, *(median(col) / 1000 for col in zip(*rows)), len(rows)])
-    if hashes(files) != config["sha256"]:
-        raise ValueError("测量前后产物哈希发生变化")
-    (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
 def main():

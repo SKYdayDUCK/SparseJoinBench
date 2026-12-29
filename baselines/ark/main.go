@@ -72,10 +72,66 @@ func query(filter *ecs.Filter3[velocity, position, health], base uint32) uint64 
 	return sum
 }
 
+func mutation() {
+	const size = 1 << 20
+	world := ecs.NewWorld()
+	all := ecs.NewMap3[velocity, position, health](world)
+	x := ecs.NewMap1[velocity](world)
+	z := ecs.NewMap1[health](world)
+	ids := make([]ecs.Entity, size)
+	for id := range ids {
+		ids[id] = all.NewEntity(&velocity{int32(id%251 + 1)}, &position{int32(id%241 + 1)}, &health{int32(id%239 + 1)})
+		if ids[id].ID() != ids[0].ID()+uint32(id) {
+			log.Fatal("unexpected Ark entity numbering")
+		}
+	}
+	base := ids[0].ID()
+	filter := ecs.NewFilter3[velocity, position, health](world).Register()
+	batches := [...]int{1, 8, 64}
+	for step := 0; step < 16; step++ {
+		phase, stride := step%4, 32768
+		if phase == 0 {
+			stride = 1
+		}
+		start := ticks()
+		for i := 0; i < 32; i++ {
+			id := 512 + stride*i
+			switch phase {
+			case 0, 1:
+				x.Get(ids[id]).value++
+			case 2:
+				z.Remove(ids[id])
+			case 3:
+				z.Add(ids[id], &health{int32(id%239 + 1)})
+			}
+		}
+		writeNS := elapsedNS(start)
+		var sums [3]uint64
+		var readNS [3]int64
+		for batch, k := range batches {
+			start = ticks()
+			for i := 0; i < k; i++ {
+				sums[batch] += query(filter, base)
+			}
+			readNS[batch] = elapsedNS(start)
+		}
+		counter := filter.Query()
+		hits := counter.Count()
+		counter.Close()
+		for batch, k := range batches {
+			fmt.Printf("Ark,%d,%d,%d,0,%d,%d,%d\n", step, k, writeNS, readNS[batch], hits, int64(sums[batch]))
+		}
+	}
+}
+
 func main() {
 	log.SetFlags(0)
+	if len(os.Args) == 2 && os.Args[1] == "--mutation" {
+		mutation()
+		return
+	}
 	if len(os.Args) != 3 {
-		log.Fatal("usage: ark.exe <fixture.bin> <iterations>")
+		log.Fatal("usage: ark.exe <fixture.bin> <iterations> | --mutation")
 	}
 	iterations, err := strconv.Atoi(os.Args[2])
 	if err != nil || iterations < 1 || iterations > 4096 {

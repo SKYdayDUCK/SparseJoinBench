@@ -81,10 +81,100 @@ func (j *join) query() uint64 {
 	return sum
 }
 
+func mutation() {
+	const size = 1 << 20
+	world := goke.New(goke.WithEntityCap(size))
+	world.RegComp[velocity]()
+	world.RegComp[position]()
+	zID := world.RegComp[health]()
+	ids := make([]uid.UID64, size)
+	var j join
+	var phase int
+	system := world.RegSys(goke.SystemFn{
+		OnInit: func(si *goke.SysInit) {
+			var x goke.Comp[velocity]
+			var y goke.Comp[position]
+			var z goke.Comp[health]
+			factory := si.NewFactory(&x, &y, &z)
+			factory.Create(size)
+			id := 0
+			for factory.Next() {
+				xs, ys, zs := x.Slice(&factory.Cursor), y.Slice(&factory.Cursor), z.Slice(&factory.Cursor)
+				for i, entity := range factory.IDs {
+					if entity.Index() != uint32(id) {
+						log.Fatal("unexpected GOKe entity numbering")
+					}
+					ids[id] = entity
+					xs[i].Value = int32(id%251 + 1)
+					ys[i].Value = int32(id%241 + 1)
+					zs[i].Value = int32(id%239 + 1)
+					id++
+				}
+			}
+			j.q = si.NewQueryBuilder(&j.x, &j.y, &j.z).Build()
+		},
+		OnUpdate: func(cb *goke.CmdBuf, _ time.Duration) {
+			stride := 32768
+			if phase == 0 {
+				stride = 1
+			}
+			for i := 0; i < 32; i++ {
+				id := 512 + stride*i
+				switch phase {
+				case 0, 1:
+					if !j.q.Seek(ids[id]) {
+						log.Fatal("missing GOKe entity")
+					}
+					j.x.At(j.q.Cursor()).Value++
+				case 2:
+					cb.RemoveCompOne(ids[id], zID)
+				case 3:
+					cb.AddOne(ids[id], zID, health{int32(id%239 + 1)})
+				}
+			}
+		},
+	})
+	world.SetPlan(func(ctx goke.RunCtx, d time.Duration) {
+		ctx.Run(system, d)
+		// 结构变更在 Sync 后才可见，同步成本计入本步写入。
+		if err := ctx.Sync(); err != nil {
+			log.Fatal(err)
+		}
+	})
+	batches := [...]int{1, 8, 64}
+	for step := 0; step < 16; step++ {
+		phase = step % 4
+		start := ticks()
+		world.Tick(0)
+		writeNS := elapsedNS(start)
+		var sums [3]uint64
+		var readNS [3]int64
+		for batch, k := range batches {
+			start = ticks()
+			for i := 0; i < k; i++ {
+				sums[batch] += j.query()
+			}
+			readNS[batch] = elapsedNS(start)
+		}
+		hits := 0
+		j.q.All()
+		for j.q.Next() {
+			hits += len(j.q.Cursor().IDs)
+		}
+		for batch, k := range batches {
+			fmt.Printf("Goke,%d,%d,%d,0,%d,%d,%d\n", step, k, writeNS, readNS[batch], hits, int64(sums[batch]))
+		}
+	}
+}
+
 func main() {
 	log.SetFlags(0)
+	if len(os.Args) == 2 && os.Args[1] == "--mutation" {
+		mutation()
+		return
+	}
 	if len(os.Args) != 3 {
-		log.Fatal("usage: goke.exe <fixture.bin> <iterations>")
+		log.Fatal("usage: goke.exe <fixture.bin> <iterations> | --mutation")
 	}
 	iterations, err := strconv.Atoi(os.Args[2])
 	if err != nil || iterations < 1 || iterations > 4096 {

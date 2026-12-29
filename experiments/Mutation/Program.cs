@@ -4,8 +4,10 @@ using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 int blockSize = 4096, workerCount = 16;
-bool extended = args.Length == 6;
-if (args.Length is not (1 or 2 or 3 or 4 or 6) || args[0] is not ("full" or "delta") ||
+bool cold = args.Length == 7;
+bool extended = args.Length == 6 || cold;
+if (args.Length is not (1 or 2 or 3 or 4 or 6 or 7) || args[0] is not ("full" or "delta") ||
+    (cold && (args[2] != "update" || args[6] != "cold")) ||
     (args.Length >= 3 && args[2] != "live" && !(extended && args[2] == "update")) ||
     (args.Length >= 4 && args[3] != "reuse") ||
     (extended && (args[0] != "full" ||
@@ -13,7 +15,7 @@ if (args.Length is not (1 or 2 or 3 or 4 or 6) || args[0] is not ("full" or "del
         workerCount is < 1 or > 256 || args[5] is not ("timed" or "park" or "adaptive"))) ||
     (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive>");
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update]");
 bool live = args.Length >= 3 && args[2] == "live";
 bool update = extended && args[2] == "update";
 var waitMode = (extended ? args[5] : "timed") switch
@@ -34,7 +36,7 @@ Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
 using var workers = new SnapshotWorkers(workerCount, waitMode, 500);
 var delta = engine == "Delta" ? new IncrementalSum(compute) : null;
 long Read() => delta == null ? workers.Sum(snapshot, compute, 8192) : delta.Sum(snapshot, workers, 8192);
-Read();
+if (!cold) Read();
 
 int[] batches = [1, 8, 64];
 var samples = new (long Write, long Refresh, long Read, int Hits, long Checksum)[16, batches.Length];

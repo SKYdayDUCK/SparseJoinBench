@@ -60,13 +60,13 @@ def stages(folder, tails):
     return result, metrics
 
 
-def compare(metrics, all_configs=False):
+def compare(metrics, all_configs=False, external=EXTERNAL):
     for key, engines in metrics.items():
         medians = {name: median(runs.values()) for name, runs in engines.items()}
         for engine, runs in engines.items():
-            if engine in EXTERNAL:
+            if engine in external:
                 continue
-            rivals = [name for name in engines if name != engine] if all_configs else EXTERNAL
+            rivals = [name for name in engines if name != engine] if all_configs else external
             best = min(medians[name] for name in rivals)
             competitor = "|".join(name for name in rivals if medians[name] == best)
             value = medians[engine]

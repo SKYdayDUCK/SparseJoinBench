@@ -58,13 +58,20 @@ function build({ universe, columns }) {
   }
 
   const entities = new Uint32Array(universe);
-  apply("Bench/Spawn", Command.spawns(Original), universe, (commands, id) => {
-    entities[id] = commands.spawn(game.Command.spawn([Original, id]));
-  });
-  for (const [index, component] of [X, Y, Z].entries()) {
-    const column = columns[index];
-    apply(`Bench/Insert${index}`, Command.inserts(component), column.length / 2, (commands, i) => {
-      commands.insert(entities[column[2 * i]], [component, column[2 * i + 1]]);
+  if (columns) {
+    apply("Bench/Spawn", Command.spawns(Original), universe, (commands, id) => {
+      entities[id] = commands.spawn(game.Command.spawn([Original, id]));
+    });
+    for (const [index, component] of [X, Y, Z].entries()) {
+      const column = columns[index];
+      apply(`Bench/Insert${index}`, Command.inserts(component), column.length / 2, (commands, i) => {
+        commands.insert(entities[column[2 * i]], [component, column[2 * i + 1]]);
+      });
+    }
+  } else {
+    apply("Bench/Spawn", Command.spawns(Original, X, Y, Z), universe, (commands, id) => {
+      entities[id] = commands.spawn(game.Command.spawn(
+        [Original, id], [X, id % 251 + 1], [Y, id % 241 + 1], [Z, id % 239 + 1]));
     });
   }
 
@@ -92,31 +99,74 @@ function build({ universe, columns }) {
     }
     return total;
   });
-  return { world, countHits, query };
+  if (columns) return { world, countHits, query };
+  return { world, countHits, query, game, entities, X, Z };
 }
 
-const [, , path, text] = process.argv;
-const iterations = Number(text);
-if (process.argv.length !== 4 || !/^\d+$/.test(text) || iterations < 1 || iterations > 4096) {
-  throw new Error("usage: node main.mjs <fixture.bin> <iterations: 1..4096>");
+function mutation() {
+  const { world, countHits, query, game, entities, X, Z } = build({ universe: 1 << 20 });
+  let phase = 0;
+  const edit = game.System("Bench/Edit", {
+    queries: { values: game.Query({ selection: { x: game.Query.write(X) } }) },
+    commands: Command.allow(Command.removes(Z), Command.inserts(Z)),
+  }, ({ queries, commands }) => {
+    const stride = phase === 0 ? 1 : 32768;
+    for (let i = 0; i < 32; i++) {
+      const id = 512 + stride * i;
+      // remove 需要本次系统运行的查询匹配。X 在移除和恢复 Z 时始终存在。
+      const match = queries.values.get(entities[id]);
+      if (!match.ok) throw new Error(`missing X for ${id}`, { cause: match.error });
+      if (phase < 2) {
+        queries.values.write(match.value, "x", queries.values.read(match.value, "x") + 1);
+      } else if (phase === 2) {
+        commands.remove(match.value, Z);
+      } else {
+        commands.insert(match.value, [Z, id % 239 + 1]);
+      }
+    }
+  });
+  const schedule = game.Schedule(edit, game.Schedule.applyDeferred());
+  for (let step = 0; step < 16; step++) {
+    phase = step % 4;
+    const start = hrtime.bigint();
+    const result = world.tick(schedule);
+    if (!result.ok) throw new Error(`Ritmo failed at step ${step}`, { cause: result.error });
+    const writeNs = hrtime.bigint() - start;
+    const batches = [1, 8, 64].map(k => {
+      const before = hrtime.bigint();
+      const checksum = batch(world, query, k);
+      return [k, hrtime.bigint() - before, checksum];
+    });
+    const hits = Inspector.run(world, countHits);
+    for (const [k, readNs, checksum] of batches)
+      console.log(`Ritmo,${step},${k},${writeNs},0,${readNs},${hits},${checksum}`);
+  }
 }
 
-const fixture = readFixture(path);
-const start = hrtime.bigint();
-const { world, countHits, query } = build(fixture);
-const buildNs = hrtime.bigint() - start;
-const hits = Inspector.run(world, countHits);
-
-function batch() {
+function batch(world, query, iterations) {
   let checksum = 0n;
   for (let i = 0; i < iterations; i++) checksum += Inspector.run(world, query);
   return BigInt.asIntN(64, checksum);
 }
 
-for (let i = 0; i < 3; i++) batch();
-for (let round = 0; round < 15; round++) {
-  const before = hrtime.bigint();
-  const checksum = batch();
-  const batchNs = hrtime.bigint() - before;
-  console.log(`Ritmo,${buildNs},${hits},${round},${batchNs},${iterations},${checksum}`);
+const [, , path, text] = process.argv;
+if (process.argv.length === 3 && path === "--mutation") {
+  mutation();
+} else {
+  const iterations = Number(text);
+  if (process.argv.length !== 4 || !/^\d+$/.test(text) || iterations < 1 || iterations > 4096) {
+    throw new Error("usage: node main.mjs <fixture.bin> <iterations: 1..4096> | --mutation");
+  }
+  const fixture = readFixture(path);
+  const start = hrtime.bigint();
+  const { world, countHits, query } = build(fixture);
+  const buildNs = hrtime.bigint() - start;
+  const hits = Inspector.run(world, countHits);
+  for (let i = 0; i < 3; i++) batch(world, query, iterations);
+  for (let round = 0; round < 15; round++) {
+    const before = hrtime.bigint();
+    const checksum = batch(world, query, iterations);
+    const batchNs = hrtime.bigint() - before;
+    console.log(`Ritmo,${buildNs},${hits},${round},${batchNs},${iterations},${checksum}`);
+  }
 }
