@@ -1,0 +1,111 @@
+"""用十二轮 Williams 平衡顺序比较旧版、新版默认、显式布局复用和三个外部实现。"""
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+from pathlib import Path
+from statistics import median
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+import run as mutation
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "FastRead"))
+import process_metrics
+
+
+def hashes(files):
+    return {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in files.items()}
+
+
+def measure(args, out):
+    external = {"Bevy": args.bevy.resolve(), "EnTT": args.entt.resolve(), "Flecs": args.flecs.resolve()}
+    files = {"baseline/Mutation.dll": args.baseline, "baseline/SparseJoin.dll": args.baseline.with_name("SparseJoin.dll"),
+             "current/Mutation.dll": args.dll, "current/SparseJoin.dll": args.dll.with_name("SparseJoin.dll"), **external}
+    commands, settings = {}, {}
+    for mode in ("Baseline", "Default", "Reuse"):
+        version = "baseline" if mode == "Baseline" else "current"
+        for width in (256, 1024, 4096):
+            label = f"{mode}{width}"
+            entry = f"{version}/Mutation.dll"
+            suffix = ["full", str(width), "live"]
+            if mode == "Reuse":
+                suffix.append("reuse")
+            commands[label] = ["dotnet", files[entry], *suffix]
+            settings[label] = {"entry": entry, "args": suffix}
+    for name, exe in external.items():
+        commands[name] = [exe]
+        settings[name] = {"entry": name, "args": []}
+
+    engines = list(commands)
+    # 偶数组 Williams 设计，同轮相邻有序对在十二轮中各出现一次。
+    first = (0, 1, 11, 2, 10, 3, 9, 4, 8, 5, 7, 6)
+    order = [[engines[(i + shift) % 12] for i in first] for shift in range(12)]
+    config = {"engines": engines, "groups": settings, "runs": len(order), "order": order,
+              "entities": mutation.N, "events": mutation.EVENTS, "batches": mutation.BATCHES,
+              "writes_per_step": 32, "warmup_steps": 4, "measured_cycles": 3, "sha256": hashes(files)}
+    if config["sha256"]["baseline/SparseJoin.dll"] == config["sha256"]["current/SparseJoin.dll"]:
+        raise ValueError("基线与当前 SparseJoin.dll 相同，请检查构建目录")
+    expected = mutation.reference()
+    groups = {(engine, event, reads): [] for engine in engines for event in mutation.EVENTS for reads in (1, 9, 73)}
+    with (out / "raw.csv").open("x", encoding="utf-8", newline="") as raw_file, \
+            (out / "processes.csv").open("x", encoding="utf-8", newline="") as process_file:
+        raw, processes = csv.writer(raw_file), csv.writer(process_file)
+        keys = ["run", "order", "engine"]
+        raw.writerow(keys + ["step", "k", "write_ns", "refresh_ns", "read_ns", "hits", "batch_checksum"])
+        processes.writerow(keys + ["wall_ms", "cpu_ms", "peak_bytes"])
+        for run, sequence in enumerate(order, 1):
+            for position, engine in enumerate(sequence, 1):
+                print(f"{run}/{len(order)} {engine}", flush=True)
+                output, wall, cpu, peak = process_metrics.run(commands[engine], None)
+                key = [run, position, engine]
+                if not (0 < wall < math.inf and 0 <= cpu < math.inf and peak > 0):
+                    raise ValueError(f"{key} 进程指标无效")
+                processes.writerow([*key, wall, cpu, peak])
+                samples = {}
+                name = engine if engine in external else "Full"
+                for row, reads, times in mutation.validate(output, name, expected):
+                    raw.writerow([*key, *row])
+                    step = row[0]
+                    if step >= 4:
+                        samples.setdefault((engine, mutation.EVENTS[step % 4], reads), []).append(times)
+                for point, values in samples.items():
+                    if len(values) != 3:
+                        raise ValueError(f"{point} 稳态循环不全")
+                    groups[point].append(tuple(map(median, zip(*values))))
+
+    with (out / "summary.csv").open("x", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["engine", "event", "reads", "write_us", "refresh_us", "read_us", "total_us", "runs"])
+        for key, rows in groups.items():
+            if len(rows) != len(order):
+                raise ValueError(f"{key} 进程轮数不符")
+            writer.writerow([*key, *(median(col) / 1000 for col in zip(*rows)), len(rows)])
+    if hashes(files) != config["sha256"]:
+        raise ValueError("测量前后产物哈希发生变化")
+    (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("baseline", "dll", "bevy", "entt", "flecs", "out"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    args = parser.parse_args()
+    for path in (args.baseline, args.dll):
+        if not path.is_absolute() or path.name != "Mutation.dll":
+            parser.error("--baseline 和 --dll 需要 Mutation.dll 的绝对路径")
+    out = args.out
+    if out.exists() or out.is_symlink():
+        parser.error("输出路径已存在，请指定新目录")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}-") as staging:
+        pending = Path(staging)
+        measure(args, pending)
+        pending.rename(out)
+
+
+if __name__ == "__main__":
+    main()

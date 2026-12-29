@@ -85,6 +85,46 @@ internal sealed class RowIndex
 
     internal long Bytes => bitmap.LongLength * sizeof(ulong) + index.LongLength * sizeof(int);
 
+    internal bool Matches(ReadOnlySpan<ulong> words, int count, ReadOnlySpan<uint> generations)
+    {
+        if (count != Ids.Length) return false;
+        if (count == 0) return true;
+        if (bitmap.Length != 0)
+        {
+            if (!words.SequenceEqual(bitmap)) return false;
+            int split = FirstRunLength(Ids);
+            if (split >= 0)
+                return generations.Slice(Ids[0], split).SequenceEqual(Generations.AsSpan(0, split)) &&
+                    (split == count || generations.Slice(Ids[split], count - split).SequenceEqual(Generations.AsSpan(split)));
+        }
+        // 行数相等时，逐个确认旧 ID 仍然命中即可排除新增或缺失的行。
+        for (int i = 0; i < count; i++)
+        {
+            int id = Ids[i];
+            int local = id - start;
+            if (bitmap.Length == 0 && (words[local >> 6] & (1UL << (local & 63))) == 0) return false;
+            if (generations[id] != Generations[i]) return false;
+        }
+        return true;
+    }
+
+    // 非空 ID 严格递增。仅缺一个编号时，偏移从 0 变为 1 的位置就是分段点。多缺口返回 -1。
+    internal static int FirstRunLength(int[] ids)
+    {
+        int first = ids[0];
+        int missing = ids[^1] - first + 1 - ids.Length;
+        if (missing == 0) return ids.Length;
+        if (missing != 1) return -1;
+        int lo = 1, hi = ids.Length - 1;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (ids[mid] == first + mid) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
     internal int Find(int id)
     {
         if (Ids.Length == 0) return -1;

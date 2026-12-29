@@ -153,6 +153,7 @@ var query = world.Select(pos, vel, hp, atk, def)
         Refresh = RefreshMode.Adaptive,
         RebuildThreshold = 0.65,
         ShareColumns = true,
+        ReusePreviousLayout = false,
         Lookup = LookupMode.Rank,
         Simd = true
     });
@@ -166,6 +167,7 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `RefreshMode.Incremental` | 只重建筛选条件的成员关系或投影值有变化的块 |
 | `RefreshMode.Adaptive` | 成员关系有变化且涉及的块占比达到阈值时全量重建，否则采用增量刷新。阈值可设为 0 到 1 |
 | `ShareColumns` | 开启后，如果块内的实体 ID 和代次没变，沿用该块未修改的列。关闭后改动块会复制全部投影列 |
+| `ReusePreviousLayout` | 默认关闭。增量刷新时可为每个块保留上一种不同的成员组合。需要启用 `ShareColumns`。选用全量刷新时不建立这份记录 |
 | `LookupMode.Rank` | 用位图、每 64 位的前缀计数和 PopCount 定位 |
 | `LookupMode.Dense` | 非空块分配每 ID 一个整数的下标表，适合频繁随机点查 |
 | `LookupMode.BinarySearch` | 在已有的 ID 数组中二分，不分配查找表 |
@@ -173,6 +175,21 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `Simd` | 控制位图 AND 运算是否可用硬件向量指令。业务函数的向量化另行控制 |
 
 调用 `query.LastRefresh` 可检查本次重建块数、被复制的块内列数、沿用块数和是否全量重建。修改数值也会标记写入，即使写回的是相同值。非全量模式下，无相关变更时沿用旧快照及其版本。快照版本是本次构建对应的世界版本，不能用作帧号。
+
+### 哪些组件值得多留一版
+
+假设有 4,096 个单位都带位置和生命组件。隐藏其中一个单位后，查询返回 4,095 行。下一次它重新出现，行数又回到 4,096。即使其他单位没有变化，位置、生命值、ID 和代次也需要重新对齐。打开 `ReusePreviousLayout` 后，查询会保留该块在第一次隐藏之前的数组。单位重新出现时可以直接检查这些数组。
+
+~~~csharp
+var visible = world.Select(pos, hp).Exclude(hidden)
+    .Build(new QueryOptions { ReusePreviousLayout = true });
+~~~
+
+1. 先核实本块全部匹配实体的 ID 和代次。只数行数会漏掉同一个编号被新实体复用的情况。Rank 索引可以直接比较成员位图，其他索引也可以逐个检查。
+2. 对每个投影列，若该块从保留的版本起没有写入，直接沿用原数组。写过的稠密列只有在匹配编号连续或中间只缺一个编号、能够安全地按字节比较且内容完全相同时才沿用。写过的分页列和紧凑列重新复制。
+3. 如果隐藏期间其他单位受伤，生命列需要复制，位置列仍可能沿用。即使所有列都能沿用，刷新也会发布对应当前版本的块。业务计算仍然逐行执行。
+
+同一块至多多留一种成员组合，只有 ID 或代次发生变化才轮换。全量重建会清空这份记录。记录由查询持有，与读者自行保留的快照分开。若每次变化都涉及新实体，保留的数组可能一直用不上，而且要等到记录被替换、清空或查询不再可达才有机会回收。对这种负载，先用默认设置。评估时同时看刷新中的分配量、存活对象和完整进程峰值。`IndexBytes` 只计当前快照的索引。
 
 ### 变更很多时会漏掉更新吗
 

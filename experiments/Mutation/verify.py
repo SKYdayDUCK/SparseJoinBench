@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 sys.dont_write_bytecode = True
 import ablate
+import layout
 import owner
 import paired
 import run as mutation
@@ -37,7 +38,7 @@ def check_hashes(actual, template):
 
 def verify(folder, driver, expected):
     raw = table(folder / "raw.csv")
-    metrics = driver in (paired, owner)
+    metrics = driver in (paired, owner, layout)
     processes = table(folder / "processes.csv") if metrics or driver is ablate else None
     prefix = 5 if driver in (paired, ablate) else 3
     count = 0
@@ -51,7 +52,7 @@ def verify(folder, driver, expected):
             raise ValueError(f"raw.csv 第 {count} 个进程的批次不完整")
         # 还原被测程序的输出协议。原驱动独立生成顺序和主键，稍后逐行对照。
         name = rows[0][3 if prefix == 5 else 2].rstrip("0123456789")
-        if name == "Live":
+        if name == "Live" or (driver is layout and name in ("Baseline", "Default", "Reuse")):
             name = "Full"
         output = "\n".join(",".join([name, *row[prefix:]]) for row in rows)
         if not metrics:
@@ -70,6 +71,11 @@ def verify(folder, driver, expected):
     token.resolve.return_value = token
     args = SimpleNamespace(widths=folder.name == "mutation-widths", runs=6, baseline=token,
                            candidate=token, dll=token, bevy=token, entt=token, flecs=token)
+    if driver is layout:
+        # 复用驱动的两版库差异检查，回放用不同占位内容生成清单模板。
+        args.baseline = Mock()
+        args.baseline.read_bytes.return_value = b"baseline"
+        args.baseline.with_name.return_value = args.baseline
     hook = "process_metrics" if metrics else "subprocess"
     with tempfile.TemporaryDirectory() as staging:
         out = Path(staging)
@@ -85,7 +91,10 @@ def verify(folder, driver, expected):
         template = json.loads((out / "config.json").read_text(encoding="utf-8"))
         if not isinstance(config, dict) or "sha256" not in config:
             raise ValueError("config.json 缺少 SHA256 清单")
-        check_hashes(config.pop("sha256"), template.pop("sha256"))
+        hashes = config.pop("sha256")
+        check_hashes(hashes, template.pop("sha256"))
+        if driver is layout and hashes["baseline/SparseJoin.dll"] == hashes["current/SparseJoin.dll"]:
+            raise ValueError("layout 基线与当前库哈希相同")
         if config != template:
             raise ValueError("config.json 与实验协议不一致")
         tables = {"raw.csv": raw, "summary.csv": table(folder / "summary.csv")}
@@ -105,10 +114,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("results/revision"))
     parser.add_argument("--owner", action="store_true", help="额外核验 owner 目录")
+    parser.add_argument("--layout", action="store_true", help="额外核验 layout 目录")
     args = parser.parse_args()
     groups = {"mutation": mutation, "mutation-widths": mutation, "paired": paired, "ablation-256": ablate}
     if args.owner:
         groups["owner"] = owner
+    if args.layout:
+        groups["layout"] = layout
     expected = mutation.reference()
     result = {}
     for name, driver in groups.items():

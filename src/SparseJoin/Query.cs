@@ -37,6 +37,11 @@ public sealed record QueryOptions
     public LookupMode Lookup { get; init; } = LookupMode.Rank;
     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
     public bool ShareColumns { get; init; } = true;
+    /// <summary>
+    /// 仅在启用 ShareColumns 的增量刷新中，为每块额外保留最近一种不同的 ID 和代际布局及其投影值。
+    /// 适用于成员反复增删的场景，默认关闭。全量重建时清空历史。
+    /// </summary>
+    public bool ReusePreviousLayout { get; init; }
     /// <summary>取值范围 [0, 1]，默认 0.65。自适应模式下，成员关系变化的块数非零且占总块数的比例达到此值时全量重建。</summary>
     public double RebuildThreshold { get; init; } = 0.65;
 }
@@ -58,6 +63,7 @@ public sealed class Query
     private readonly Mask mask;
     private readonly ulong[] words;
     private readonly Change[] changes;
+    private readonly (Block? Block, long Version)[]? history;
     private Snapshot? current;
     private long lastCheckedVersion;
 
@@ -79,6 +85,8 @@ public sealed class Query
         mask = new Mask(world, required, any, excluded, cache, options);
         words = new ulong[world.BlockSize / 64];
         changes = new Change[world.BlockCount];
+        if (options.ReusePreviousLayout && options.ShareColumns && options.Refresh != RefreshMode.Full)
+            history = new (Block?, long)[world.BlockCount];
     }
 
     /// <summary>仅供写者读取的最近一次成功刷新统计。</summary>
@@ -158,14 +166,19 @@ public sealed class Query
         {
             int i = full ? k : changed[k];
             var previous = full ? null : old!.GetBlock(i);
+            (Block? Block, long Version) saved = full || history == null ? default : history[i];
             var rows = previous is null || changes[i] == Change.Membership
-                ? BuildRows(i, previous?.Rows) : previous.Rows;
+                ? BuildRows(i, previous?.Rows, saved.Block?.Rows) : previous.Rows;
             bool share = options.ShareColumns && previous?.Rows == rows;
+            bool restored = saved.Block?.Rows == rows;
             var columns = new Array[projected.Length];
             for (int j = 0; j < projected.Length; j++)
             {
                 if (share && projected[j].ValueStamps[i] <= lastCheckedVersion)
                     columns[j] = previous!.ColumnAt(j);
+                else if (restored && (projected[j].ValueStamps[i] <= saved.Version ||
+                    projected[j].MatchesDense(rows.Ids, saved.Block!.ColumnAt(j))))
+                    columns[j] = saved.Block!.ColumnAt(j);
                 else
                 {
                     columns[j] = projected[j].Copy(rows.Ids);
@@ -179,6 +192,19 @@ public sealed class Query
 
         var next = new Snapshot(world.Version, world.BlockSize, projection, blocks, matches, indexBytes,
             full ? -1 : old!.Version, changed);
+        // 构建全部成功后再轮换历史。只保留被替换的不同布局，不链接旧快照。
+        if (history != null)
+        {
+            if (full) Array.Clear(history);
+            else
+            {
+                foreach (int i in changed)
+                {
+                    var previous = old!.GetBlock(i);
+                    if (previous.Rows != blocks[i].Rows) history[i] = (previous, old.Version);
+                }
+            }
+        }
         lastCheckedVersion = world.Version;
         LastRefresh = new RefreshStats(built, copied, count - built, full);
         Volatile.Write(ref current, next);
@@ -194,11 +220,12 @@ public sealed class Query
         return Change.Clean;
     }
 
-    private RowIndex BuildRows(int block, RowIndex? previous)
+    private RowIndex BuildRows(int block, RowIndex? previous, RowIndex? saved)
     {
         mask.Fill(block, words);
         int count = 0;
         foreach (ulong word in words) count += BitOperations.PopCount(word);
+        if (saved != null && saved.Matches(words, count, world.Generations)) return saved;
         var ids = count == 0 ? Array.Empty<int>() : new int[count];
         var generations = count == 0 ? Array.Empty<uint>() : new uint[count];
         int start = block * world.BlockSize;

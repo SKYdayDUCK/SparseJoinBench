@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TieredCompilation>false</TieredCompilation>
+    <SparseJoinProject Condition="'$(SparseJoinProject)' == ''">../../src/SparseJoin/SparseJoin.csproj</SparseJoinProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SparseJoinProject)" />
+  </ItemGroup>
+</Project>

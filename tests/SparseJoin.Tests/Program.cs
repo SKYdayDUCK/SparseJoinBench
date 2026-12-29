@@ -14,6 +14,7 @@ WorkerPolicyTests.Run();
 IncrementalSumTests.Run();
 StorageTests.Run();
 JournalTests.Run();
+LayoutTests.Run();
 MatchCounterTests.Run();
 BlockSumBatchTests.Run();
 Console.WriteLine("SparseJoin 验证通过。");

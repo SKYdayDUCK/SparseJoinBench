@@ -207,7 +207,7 @@ internal static class StorageTests
         var other = w.Register<long>("小页", 8);
         var model = new Dictionary<int, int>();
         var members = new HashSet<int>();
-        var query = w.Select(values, other).Build(new() { Lookup = LookupMode.Adaptive });
+        var query = w.Select(values, other).Build(new() { Lookup = LookupMode.Adaptive, ReusePreviousLayout = true });
         var random = new Random(20261229);
         for (int round = 0; round < 24; round++)
         {

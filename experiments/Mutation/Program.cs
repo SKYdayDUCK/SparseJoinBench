@@ -4,18 +4,19 @@ using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 int blockSize = 4096;
-if (args.Length is < 1 or > 3 || args[0] is not ("full" or "delta") ||
-    (args.Length == 3 && args[2] != "live") ||
+if (args.Length is < 1 or > 4 || args[0] is not ("full" or "delta") ||
+    (args.Length >= 3 && args[2] != "live") || (args.Length == 4 && args[3] != "reuse") ||
     (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live]]");
-bool live = args.Length == 3;
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]]");
+bool live = args.Length >= 3;
 string engine = args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
 var world = World.CreateDense(size, blockSize);
 var (x, y, z) = Import(world);
-var query = world.Select(x, y, z).Build();
+var selection = world.Select(x, y, z);
+var query = args.Length == 4 ? selection.Build(new QueryOptions { ReusePreviousLayout = true }) : selection.Build();
 var snapshot = query.Refresh();
 Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
 using var workers = new SnapshotWorkers(16);

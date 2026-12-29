@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace SparseJoin;
 
@@ -62,6 +63,7 @@ public abstract class Column
     }
 
     internal abstract void RemoveMember(int id, long version);
+    internal abstract bool MatchesDense(int[] ids, Array previous);
     internal abstract Array Copy(int[] ids);
 }
 
@@ -203,28 +205,32 @@ public sealed class Column<T> : Column where T : unmanaged
         ChangeMembership(id, false, version);
     }
 
+    internal override bool MatchesDense(int[] ids, Array previous)
+    {
+        if (dense == null || ids.LongLength * Unsafe.SizeOf<T>() > int.MaxValue) return false;
+        if (ids.Length == 0) return true;
+        int split = RowIndex.FirstRunLength(ids);
+        if (split < 0) return false;
+        // 按原始字节判断，包括浮点符号位和 NaN 的不同载荷，不调用组件的相等运算。
+        var values = (T[])previous;
+        return MemoryMarshal.AsBytes(dense.AsSpan(ids[0], split)).SequenceEqual(
+                   MemoryMarshal.AsBytes(values.AsSpan(0, split))) &&
+               (split == ids.Length || MemoryMarshal.AsBytes(dense.AsSpan(ids[split], ids.Length - split))
+                   .SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan(split))));
+    }
+
     internal override Array Copy(int[] ids)
     {
         if (ids.Length == 0) return Array.Empty<T>();
         var values = new T[ids.Length];
         if (dense != null)
         {
-            // 查询按严格递增的 ID 投影。仅缺一个编号时，偏移从 0 变为 1 的位置就是分段点。
-            int first = ids[0];
-            int missing = ids[^1] - first + 1 - ids.Length;
-            if (missing == 0)
-                dense.AsSpan(first, ids.Length).CopyTo(values);
-            else if (missing == 1)
+            int split = RowIndex.FirstRunLength(ids);
+            if (split >= 0)
             {
-                int lo = 1, hi = ids.Length - 1;
-                while (lo < hi)
-                {
-                    int mid = lo + (hi - lo) / 2;
-                    if (ids[mid] == first + mid) lo = mid + 1;
-                    else hi = mid;
-                }
-                dense.AsSpan(first, lo).CopyTo(values);
-                dense.AsSpan(ids[lo], ids.Length - lo).CopyTo(values.AsSpan(lo));
+                dense.AsSpan(ids[0], split).CopyTo(values);
+                if (split < ids.Length)
+                    dense.AsSpan(ids[split], ids.Length - split).CopyTo(values.AsSpan(split));
             }
             else
                 for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];

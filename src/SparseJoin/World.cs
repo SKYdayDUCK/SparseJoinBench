@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace SparseJoin;
 
 /// <summary>实体身份由所属世界、编号及代数组成。销毁后同一编号可用于新实体。</summary>
@@ -33,6 +36,7 @@ public sealed class World
     private readonly ulong[] alive;
     internal const int LogCapacity = 256;
     private readonly int[] changes;
+    private readonly int blockShift;
     private long initialVersion;
     private long runStartVersion;
     private int runBlock = -1;
@@ -56,6 +60,7 @@ public sealed class World
         if (blockSize < 64 || blockSize % 64 != 0)
             throw new ArgumentOutOfRangeException(nameof(blockSize));
         BlockSize = blockSize;
+        blockShift = BitOperations.IsPow2(blockSize) ? BitOperations.TrailingZeroCount((uint)blockSize) : -1;
         BlockCount = (capacity - 1) / blockSize + 1;
         PersistentBitmaps = persistentBitmaps;
         generations = new uint[capacity];
@@ -78,6 +83,7 @@ public sealed class World
     }
 
     /// <summary>返回指定编号当前存活的实体句柄。编号越界或空闲时抛出异常。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Entity GetEntity(int id)
     {
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
@@ -160,14 +166,16 @@ public sealed class World
 
     private bool IsOccupied(int id) => (alive[id >> 6] & (1UL << (id & 63))) != 0;
 
-    /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
-    public bool IsAlive(Entity entity) => entity.Identity == Identity &&
+    private bool IsCurrent(Entity entity) =>
         IsOccupied(entity.Id) && generations[entity.Id] == entity.Generation;
+
+    /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
+    public bool IsAlive(Entity entity) => entity.Identity == Identity && IsCurrent(entity);
 
     private void RequireAlive(Entity entity)
     {
         if (entity.Identity != Identity) throw new ArgumentException("实体不属于本世界。", nameof(entity));
-        if (!IsAlive(entity)) throw new InvalidOperationException("实体已失效。");
+        if (!IsCurrent(entity)) throw new InvalidOperationException("实体已失效。");
     }
 
     /// <summary>销毁当前实体并移除其所有列成员。</summary>
@@ -186,6 +194,7 @@ public sealed class World
     /// 仅供单写者读取当前组件值的副本，不推进世界版本。实体不属于本世界、代际失效或缺少该组件时
     /// 返回 false 并输出默认值。列为空或属于其他世界时抛出参数异常。并发读者应使用快照。
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGet<T>(Entity entity, Column<T> column, out T value) where T : unmanaged
     {
         RequireColumn(column);
@@ -199,6 +208,7 @@ public sealed class World
     }
 
     /// <summary>添加成员或更新已有值。仅改值时保留成员版本。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set<T>(Entity entity, Column<T> column, T value) where T : unmanaged
     {
         RequireAlive(entity);
@@ -225,7 +235,7 @@ public sealed class World
     {
         if (changes.Length != 0)
         {
-            int block = id < 0 ? -1 : id / BlockSize;
+            int block = id < 0 ? -1 : blockShift >= 0 ? id >> blockShift : id / BlockSize;
             changes[(int)(version & (LogCapacity - 1))] = block;
             if (block != runBlock)
             {
