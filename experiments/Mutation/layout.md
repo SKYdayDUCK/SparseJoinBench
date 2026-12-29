@@ -29,6 +29,31 @@ python3 -B experiments/Mutation/layout_report.py --root "$OUT" --out "$OUT/repor
 
 记录本次 `git rev-parse HEAD`、CPU、运行时、可见逻辑处理器数和系统负载。Windows 可用 MinGW 版本和 Python，外部程序需带 `.exe` 后缀，重定向分配表时使用 UTF-8。两版均以 Release 构建，项目中的 `Mutation.dll` 和 `SparseJoin.dll` 要来自同一目录。
 
+### 另测 AVX2 Native AOT
+
+仓库中的第二批实验使用 x64 且支持 AVX2 的主机。请先确认指令集和 Native AOT 工具链。下面沿用上文的基线目录和三个外部程序，在 x64 Linux 上按相同方式发布。Windows 将 RID 替换为 `win-x64` 并为程序名加 `.exe`。其他架构可以移除该指令集参数，按目标平台指定 RID 并把结果独立记录。
+
+~~~bash
+RID=linux-x64
+publish_avx2() {
+  dotnet publish "$1" -c Release -f net8.0 -r "$RID" --self-contained true \
+    -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=avx2 \
+    -p:IntermediateOutputPath=obj/layout-avx2/ -p:OutputPath=bin/layout-avx2/ -o "$2"
+}
+publish_avx2 "$OUT/base/experiments/Mutation" "$OUT/baseline-native"
+publish_avx2 experiments/Mutation "$OUT/current-native"
+publish_avx2 experiments/LayoutCost "$OUT/cost-native"
+mkdir -p "$OUT/layout-cost-native"
+"$OUT/cost-native/LayoutCost" > "$OUT/layout-cost-native/raw.csv"
+python3 -B experiments/Mutation/layout.py --native \
+  --baseline "$OUT/baseline-native/Mutation" --dll "$OUT/current-native/Mutation" \
+  --bevy baselines/rust/target/release/examples/mutation \
+  --entt .bench/mut-entt --flecs .bench/mut-flecs --out "$OUT/layout-native"
+python3 -B experiments/Mutation/layout_report.py --native --root "$OUT" --out "$OUT/native-report"
+~~~
+
+`--native` 让采集脚本直接启动可执行文件。构建日志应另行确认具体的编译器、运行时版本和指令集。两批各自重新运行外部对照。比较同一批次内的开关效应时，运行时、构建目标和程序哈希相同。跨批次的时间差还可能受到系统负载、运行时版本和目标指令集的影响。
+
 ## 完整更新和求和
 
 [采集脚本](layout.py)对 256、1,024、4,096 三种块宽，分别运行旧版 Baseline、新版默认 Default、同一新版打开选项 Reuse。三组均由写者从当前世界读取旧值，修改后刷新快照，并以至多 16 个分区逐行求和。Default 和 Reuse 只差一个开关。Baseline 到 Default 包含多个代码变化，只能比较净效果。
@@ -52,10 +77,11 @@ python3 -B experiments/Mutation/layout_report.py --root "$OUT" --out "$OUT/repor
 ## 复算
 
 ~~~bash
-python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout
+python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native
 python3 -B experiments/Mutation/layout_report.py --root results/revision --out "$OUT/replay"
+python3 -B experiments/Mutation/layout_report.py --native --root results/revision --out "$OUT/replay-native"
 ~~~
 
-第一条同时回放原有试验。第二条只需要新采集的 `layout` 和 `layout-cost` 两个目录。`stages.csv` 分开保留首循环和后三次循环。每个配置的 `compare.csv` 分别列出各指标中位数、同项最低的外部中位数和逐轮胜平负。每轮的比较对象是该轮外部最小值，可能随轮次改变。任一侧为零则不排名。`cost.csv` 对第二个实验的每个阶段先取轮内中位数，再取四轮的中位数。
+第一条同时回放原有试验。第二条只需要新采集的 `layout` 和 `layout-cost` 两个目录。第三条从对应的 `-native` 目录读取。`stages.csv` 分开保留首循环和后三次循环。每个配置的 `compare.csv` 分别列出各指标中位数、同项最低的外部中位数和逐轮胜平负。每轮的比较对象是该轮外部最小值，可能随轮次改变。任一侧为零则不排名。`cost.csv` 对第二个实验的每个阶段先取轮内中位数，再取四轮的中位数。`tails.csv` 直接统计 Mutation 后续循环中一次读取的总时间（每组 36 项）和 LayoutCost 后续循环中的单次刷新（每组 28 项），列出中位数、升序第 ⌈0.9 × 样本数⌉ 项和最大值。
 
 离线回放能核实输入次序、命中、校验和及汇总是否一致。原始二进制的来源与运行环境需要另外核对。

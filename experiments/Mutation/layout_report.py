@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 import csv
 from itertools import product
+from math import ceil
 from pathlib import Path
 from statistics import median
 import sys
@@ -18,7 +19,7 @@ EXTERNAL = ("Bevy", "EnTT", "Flecs")
 TIMES = ("write_us", "refresh_us", "read_us", "total_us")
 
 
-def stages(folder):
+def stages(folder, tails):
     samples = defaultdict(list)
     for run, _, engine, step, k, write, refresh, read, _, _ in verify.table(folder / "raw.csv")[1:]:
         step = int(step)
@@ -26,8 +27,12 @@ def stages(folder):
             reads = elapsed = 0
         reads += int(k)
         elapsed += int(read)
-        key = engine, "first" if step < 4 else "steady", mutation.EVENTS[step % 4], reads, run
-        samples[key].append((int(write), int(refresh), elapsed, int(write) + int(refresh) + elapsed))
+        event = mutation.EVENTS[step % 4]
+        key = engine, "first" if step < 4 else "steady", event, reads, run
+        total = int(write) + int(refresh) + elapsed
+        samples[key].append((int(write), int(refresh), elapsed, total))
+        if step >= 4 and k == "1":
+            tails["mutation", engine, "", "", "", event].append(total)
 
     recorded = {(engine, event, int(k)): tuple(map(float, times))
                 for engine, event, k, *times, _ in verify.table(folder / "summary.csv")[1:]}
@@ -75,7 +80,7 @@ def compare(metrics):
             yield [engine, *key, value, external, best, value / best if value and best else "", wins, ties, losses]
 
 
-def costs(path):
+def costs(path, tails):
     phases = [(-1, "initial"), *product(range(8), ("remove_z", "restore_z"))]
     pending = set(product(range(1, 5), (256, 1024, 4096), ("fixed", "rotating", "moving"), (0, 1), phases))
     rows = verify.table(path)
@@ -91,6 +96,8 @@ def costs(path):
         pending.remove(key)
         stage = "initial" if cycle < 0 else "first" if cycle == 0 else "steady"
         samples[width, workload, reuse, stage, phase, run].append(values)
+        if cycle >= 1:
+            tails["cost", "", width, workload, reuse, phase].append(values[0])
     if pending:
         raise ValueError(f"{path} 缺少 {len(pending)} 条，首条 {min(pending)}")
     groups = defaultdict(list)
@@ -106,18 +113,27 @@ def costs(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("results/revision"))
+    parser.add_argument("--native", action="store_true", help="读取 layout-native 与 layout-cost-native")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    folder = args.root / "layout"
-    verify.verify(folder, layout, mutation.reference())
-    records, metrics = stages(folder)
+    suffix = "-native" if args.native else ""
+    folder = args.root / f"layout{suffix}"
+    verify.verify(folder, layout, mutation.reference(), native=args.native)
+    tails = defaultdict(list)
+    records, metrics = stages(folder, tails)
     comparisons = list(compare(metrics))
-    cost = costs(args.root / "layout-cost/raw.csv")
+    cost = costs(args.root / f"layout-cost{suffix}" / "raw.csv", tails)
+    tail_rows = []
+    for key, values in tails.items():
+        values.sort()
+        n = len(values)
+        tail_rows.append([*key, n, median(values) / 1000, values[ceil(0.9 * n) - 1] / 1000, values[-1] / 1000])
     args.out.mkdir(parents=True, exist_ok=False)
     for name, header, rows in (
         ("stages", "engine stage event reads write_us refresh_us read_us total_us", records),
         ("compare", "engine stage event reads metric value external best ratio wins ties losses", comparisons),
         ("cost", "width workload reuse stage phase elapsed_us allocated_bytes columns_copied", cost),
+        ("tails", "source engine width workload reuse phase count p50_us p90_us max_us", tail_rows),
     ):
         with (args.out / f"{name}.csv").open("x", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)

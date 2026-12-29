@@ -8,6 +8,8 @@
 
 **版本与证据。** 十框架对照、首轮更新和库内等待实验测量的是 [b5b212f 的实现](https://github.com/SKYdayDUCK/SparseJoinBench/tree/b5b212fbf1b958b2ae1221fb5b59f3b94b13305d)。第二轮从这份源码分别试验连续写入记录、单写者读取、四路标量求和。三项合并后再测读写与消融，随后加入并独立测试可选的线程预算工厂。[合并源码](https://github.com/SKYdayDUCK/SparseJoinBench/tree/6b0f3f8b2c90a11732e343b6d1aff32232f433c9)包含这四处改动。在各自对照中只比较同一批数据。
 
+[第三轮实验](results/LAYOUT.md)固定前一版代码和新开关，重新运行三方动态对照。报告按 JIT 和 AVX2 Native AOT 分组，单列首循环、重复更新、工作集及改变目标位置后的分配。[JIT 逐项对比](results/revision/layout-report/compare.csv)和 [AOT 逐项对比](results/revision/layout-report-native/compare.csv)与下方第一轮 408 项统计分开。
+
 ## 实验边界与判定方法
 
 所有时间和内存都以较小者为优。对每个固定的候选配置，取相同输入、相同轮次集合、同一指标下最小的外部统计值作为参照。某一行的查询最快者可能和建库最快者不同。没有把不同实现的最好值合并成一套可执行配置，也没有给本库逐行切换块宽。这些结果只能说明所列版本、机器和输入下的表现。
@@ -446,7 +448,7 @@ ForHost 的请求值表示最大上限，两次实际使用 16 和 8 个分区�
 ~~~bash
 python3 experiments/scorecard.py --results results/revision --out .bench/recheck-score
 python3 experiments/FastRead/rounds.py --root results/revision --out .bench/recheck-rounds
-python3 -B experiments/Mutation/verify.py --root results/revision --owner
+python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native
 python3 experiments/FastRead/verify_current.py results/revision/current-compare --publish-manifest results/revision/native-release/publish-manifest.json
 python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity --publish-manifest results/revision/native-release/publish-manifest.json
 python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity-integrated --publish-manifest results/revision/native-integrated/publish-manifest.json
@@ -456,7 +458,7 @@ python3 experiments/FastRead/verify_selectivity.py results/revision/selectivity-
 
 ## 还不能从实验推出什么
 
-这些实验可以定位本机上单次写入、构建、读取和调度的成本。它们没有测量完整游戏帧，也没有证明跨主机、跨指令集、任意组件大小和命中分布下的优势。五到十轮的独立进程对比适合发现大差距，不能给出长期尾延迟的保证。仅有每批命中数和校验和相同，也不能替代逐实体正确性测试。
+这些实验可以定位本机上单次写入、构建、读取和调度的成本。它们没有测量完整游戏帧，也没有证明跨主机、跨指令集、任意组件大小和命中分布下的优势。五到十二轮的独立进程对比适合发现大差距，不能给出长期尾延迟的保证。仅有每批命中数和校验和相同，也不能替代逐实体正确性测试。
 
 代码仍有明确的改进方向。离散修改很多块时，发布快照仍复制目录并分配新列。单个实体改值还需要核验世界、代次和成员。每次短任务都付出进程与运行时的固定成本。工作线程可能在资源不足时争抢执行时间。只要这些条件变化，就应重新测量。自动选择策略时还要先区分调用方关心的是持续吞吐、慢帧还是峰值内存。
 

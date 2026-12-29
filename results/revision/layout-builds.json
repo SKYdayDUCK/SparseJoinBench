@@ -1,0 +1,72 @@
+{
+  "source": {
+    "baseline": "8e01f1963637710a745bf7bc8811ac41c2abc553",
+    "current": "f64c7f770174f7539a4f83b44934c05d3ec6b6b8"
+  },
+  "os": "Windows 11 Pro 10.0.26300",
+  "arch": "x64",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "logical_processors": 32,
+  "sdk": "10.0.100-rc.1.25451.107",
+  "jit": {
+    "configuration": "Release",
+    "tfm": "net8.0",
+    "commands": "layout/config.json",
+    "sha256": {
+      "LayoutCost.dll": "1e7e7c2cb10a58c72abbaeab69d95bc1e8f57a802cbddc817c60dfa0c1bc1e84",
+      "SparseJoin.dll": "44b799c8c5feaf5a951d33da515a7aa4d651cbc9a90e7f4bacdc3751ed95c4ea"
+    },
+    "runtime_version": "8.0.20",
+    "runtime_check": "Mutation.dll 同主机同环境追加启动核对，计时进程未启用跟踪"
+  },
+  "native": {
+    "commands": "layout-native/config.json",
+    "flags": [
+      "-c",
+      "Release",
+      "-f",
+      "net8.0",
+      "-r",
+      "win-x64",
+      "--self-contained",
+      "true",
+      "-p:RuntimeFrameworkVersion=8.0.34",
+      "-p:PublishAot=true",
+      "-p:IlcInstructionSet=avx2"
+    ],
+    "sha256": {
+      "baseline/Mutation.exe": "0e5aac4c03246c41df18285e78ba406c9a149a853325a84fe47f9cf3462d09e0",
+      "current/Mutation.exe": "26dd60707696495d5a227e36b86b52b9f07da3253f73b22d31754756abb05498",
+      "current/LayoutCost.exe": "d772d26fee2d8010405703f470e149f59b75c50dc0031cb1b089593e8b98dbbb"
+    },
+    "ilcompiler": "8.0.34",
+    "runtime_framework_version": "8.0.34",
+    "response_file_instruction_set": "avx2"
+  },
+  "background_load": "未采集",
+  "cpu_affinity": "未单独记录",
+  "method": "同一批次内逐进程串行启动。先测 JIT，后测 AVX2 Native AOT，两批独立轮换。",
+  "cost": {
+    "widths": [
+      256,
+      1024,
+      4096
+    ],
+    "workloads": [
+      "fixed",
+      "rotating",
+      "moving"
+    ],
+    "runs": 4,
+    "cycles": 8,
+    "order": [
+      "off/on",
+      "on/off",
+      "off/on",
+      "on/off"
+    ],
+    "initial_state": "已导入三个稠密整数列，初始 1,048,576 行，32 个目标相隔 32,768 行。每种宽度做一轮完整预热，每个样本新建查询。",
+    "jit": "layout-cost/raw.csv",
+    "native": "layout-cost-native/raw.csv"
+  }
+}

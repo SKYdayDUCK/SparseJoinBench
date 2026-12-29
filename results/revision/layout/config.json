@@ -1,0 +1,300 @@
+{
+  "engines": [
+    "Baseline256",
+    "Baseline1024",
+    "Baseline4096",
+    "Default256",
+    "Default1024",
+    "Default4096",
+    "Reuse256",
+    "Reuse1024",
+    "Reuse4096",
+    "Bevy",
+    "EnTT",
+    "Flecs"
+  ],
+  "groups": {
+    "Baseline256": {
+      "entry": "baseline/Mutation.dll",
+      "args": [
+        "full",
+        "256",
+        "live"
+      ]
+    },
+    "Baseline1024": {
+      "entry": "baseline/Mutation.dll",
+      "args": [
+        "full",
+        "1024",
+        "live"
+      ]
+    },
+    "Baseline4096": {
+      "entry": "baseline/Mutation.dll",
+      "args": [
+        "full",
+        "4096",
+        "live"
+      ]
+    },
+    "Default256": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "256",
+        "live"
+      ]
+    },
+    "Default1024": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "1024",
+        "live"
+      ]
+    },
+    "Default4096": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "4096",
+        "live"
+      ]
+    },
+    "Reuse256": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "256",
+        "live",
+        "reuse"
+      ]
+    },
+    "Reuse1024": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "1024",
+        "live",
+        "reuse"
+      ]
+    },
+    "Reuse4096": {
+      "entry": "current/Mutation.dll",
+      "args": [
+        "full",
+        "4096",
+        "live",
+        "reuse"
+      ]
+    },
+    "Bevy": {
+      "entry": "Bevy",
+      "args": []
+    },
+    "EnTT": {
+      "entry": "EnTT",
+      "args": []
+    },
+    "Flecs": {
+      "entry": "Flecs",
+      "args": []
+    }
+  },
+  "runs": 12,
+  "order": [
+    [
+      "Baseline256",
+      "Baseline1024",
+      "Flecs",
+      "Baseline4096",
+      "EnTT",
+      "Default256",
+      "Bevy",
+      "Default1024",
+      "Reuse4096",
+      "Default4096",
+      "Reuse1024",
+      "Reuse256"
+    ],
+    [
+      "Baseline1024",
+      "Baseline4096",
+      "Baseline256",
+      "Default256",
+      "Flecs",
+      "Default1024",
+      "EnTT",
+      "Default4096",
+      "Bevy",
+      "Reuse256",
+      "Reuse4096",
+      "Reuse1024"
+    ],
+    [
+      "Baseline4096",
+      "Default256",
+      "Baseline1024",
+      "Default1024",
+      "Baseline256",
+      "Default4096",
+      "Flecs",
+      "Reuse256",
+      "EnTT",
+      "Reuse1024",
+      "Bevy",
+      "Reuse4096"
+    ],
+    [
+      "Default256",
+      "Default1024",
+      "Baseline4096",
+      "Default4096",
+      "Baseline1024",
+      "Reuse256",
+      "Baseline256",
+      "Reuse1024",
+      "Flecs",
+      "Reuse4096",
+      "EnTT",
+      "Bevy"
+    ],
+    [
+      "Default1024",
+      "Default4096",
+      "Default256",
+      "Reuse256",
+      "Baseline4096",
+      "Reuse1024",
+      "Baseline1024",
+      "Reuse4096",
+      "Baseline256",
+      "Bevy",
+      "Flecs",
+      "EnTT"
+    ],
+    [
+      "Default4096",
+      "Reuse256",
+      "Default1024",
+      "Reuse1024",
+      "Default256",
+      "Reuse4096",
+      "Baseline4096",
+      "Bevy",
+      "Baseline1024",
+      "EnTT",
+      "Baseline256",
+      "Flecs"
+    ],
+    [
+      "Reuse256",
+      "Reuse1024",
+      "Default4096",
+      "Reuse4096",
+      "Default1024",
+      "Bevy",
+      "Default256",
+      "EnTT",
+      "Baseline4096",
+      "Flecs",
+      "Baseline1024",
+      "Baseline256"
+    ],
+    [
+      "Reuse1024",
+      "Reuse4096",
+      "Reuse256",
+      "Bevy",
+      "Default4096",
+      "EnTT",
+      "Default1024",
+      "Flecs",
+      "Default256",
+      "Baseline256",
+      "Baseline4096",
+      "Baseline1024"
+    ],
+    [
+      "Reuse4096",
+      "Bevy",
+      "Reuse1024",
+      "EnTT",
+      "Reuse256",
+      "Flecs",
+      "Default4096",
+      "Baseline256",
+      "Default1024",
+      "Baseline1024",
+      "Default256",
+      "Baseline4096"
+    ],
+    [
+      "Bevy",
+      "EnTT",
+      "Reuse4096",
+      "Flecs",
+      "Reuse1024",
+      "Baseline256",
+      "Reuse256",
+      "Baseline1024",
+      "Default4096",
+      "Baseline4096",
+      "Default1024",
+      "Default256"
+    ],
+    [
+      "EnTT",
+      "Flecs",
+      "Bevy",
+      "Baseline256",
+      "Reuse4096",
+      "Baseline1024",
+      "Reuse1024",
+      "Baseline4096",
+      "Reuse256",
+      "Default256",
+      "Default4096",
+      "Default1024"
+    ],
+    [
+      "Flecs",
+      "Baseline256",
+      "EnTT",
+      "Baseline1024",
+      "Bevy",
+      "Baseline4096",
+      "Reuse4096",
+      "Default256",
+      "Reuse1024",
+      "Default1024",
+      "Reuse256",
+      "Default4096"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "baseline/Mutation.dll": "ebd9fb15dce25ae26877aabd6bdbdb9ecf6cd66cbeb17754f046443cb6125a3a",
+    "baseline/SparseJoin.dll": "b9fafa3ab44e2d85095cfcadb9f03f3e5f5088bc47597f8c517f16059e8120c5",
+    "current/Mutation.dll": "318861b934e7d6488002d26fc0eb7f621dc9855de49a9d590190223062719b60",
+    "current/SparseJoin.dll": "44b799c8c5feaf5a951d33da515a7aa4d651cbc9a90e7f4bacdc3751ed95c4ea",
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+  }
+}

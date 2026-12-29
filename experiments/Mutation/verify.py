@@ -36,7 +36,7 @@ def check_hashes(actual, template):
         raise ValueError("config.json 中的 SHA256 格式错误")
 
 
-def verify(folder, driver, expected):
+def verify(folder, driver, expected, native=False):
     raw = table(folder / "raw.csv")
     metrics = driver in (paired, owner, layout)
     processes = table(folder / "processes.csv") if metrics or driver is ablate else None
@@ -72,6 +72,7 @@ def verify(folder, driver, expected):
     args = SimpleNamespace(widths=folder.name == "mutation-widths", runs=6, baseline=token,
                            candidate=token, dll=token, bevy=token, entt=token, flecs=token)
     if driver is layout:
+        args.native = native
         # 复用驱动的两版库差异检查，回放用不同占位内容生成清单模板。
         args.baseline = Mock()
         args.baseline.read_bytes.return_value = b"baseline"
@@ -93,8 +94,10 @@ def verify(folder, driver, expected):
             raise ValueError("config.json 缺少 SHA256 清单")
         hashes = config.pop("sha256")
         check_hashes(hashes, template.pop("sha256"))
-        if driver is layout and hashes["baseline/SparseJoin.dll"] == hashes["current/SparseJoin.dll"]:
-            raise ValueError("layout 基线与当前库哈希相同")
+        if driver is layout:
+            artifact = "Mutation" if native else "SparseJoin.dll"
+            if hashes[f"baseline/{artifact}"] == hashes[f"current/{artifact}"]:
+                raise ValueError(f"layout 基线与当前 {artifact} 哈希相同")
         if config != template:
             raise ValueError("config.json 与实验协议不一致")
         tables = {"raw.csv": raw, "summary.csv": table(folder / "summary.csv")}
@@ -115,17 +118,20 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("results/revision"))
     parser.add_argument("--owner", action="store_true", help="额外核验 owner 目录")
     parser.add_argument("--layout", action="store_true", help="额外核验 layout 目录")
+    parser.add_argument("--layout-native", action="store_true", help="额外核验 layout-native 目录")
     args = parser.parse_args()
     groups = {"mutation": mutation, "mutation-widths": mutation, "paired": paired, "ablation-256": ablate}
     if args.owner:
         groups["owner"] = owner
     if args.layout:
         groups["layout"] = layout
+    if args.layout_native:
+        groups["layout-native"] = layout
     expected = mutation.reference()
     result = {}
     for name, driver in groups.items():
         try:
-            result[name] = verify(args.root / name, driver, expected)
+            result[name] = verify(args.root / name, driver, expected, native=name == "layout-native")
         except (OSError, ValueError, csv.Error) as error:
             parser.exit(1, f"{name} 核验失败：{error}\n")
     print(json.dumps({"verified": result, "upstream_identity_verified": False}))

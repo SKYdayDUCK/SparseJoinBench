@@ -23,18 +23,21 @@ def hashes(files):
 
 def measure(args, out):
     external = {"Bevy": args.bevy.resolve(), "EnTT": args.entt.resolve(), "Flecs": args.flecs.resolve()}
-    files = {"baseline/Mutation.dll": args.baseline, "baseline/SparseJoin.dll": args.baseline.with_name("SparseJoin.dll"),
-             "current/Mutation.dll": args.dll, "current/SparseJoin.dll": args.dll.with_name("SparseJoin.dll"), **external}
+    if args.native:
+        files = {"baseline/Mutation": args.baseline, "current/Mutation": args.dll, **external}
+    else:
+        files = {"baseline/Mutation.dll": args.baseline, "baseline/SparseJoin.dll": args.baseline.with_name("SparseJoin.dll"),
+                 "current/Mutation.dll": args.dll, "current/SparseJoin.dll": args.dll.with_name("SparseJoin.dll"), **external}
     commands, settings = {}, {}
     for mode in ("Baseline", "Default", "Reuse"):
         version = "baseline" if mode == "Baseline" else "current"
         for width in (256, 1024, 4096):
             label = f"{mode}{width}"
-            entry = f"{version}/Mutation.dll"
+            entry = f"{version}/Mutation" if args.native else f"{version}/Mutation.dll"
             suffix = ["full", str(width), "live"]
             if mode == "Reuse":
                 suffix.append("reuse")
-            commands[label] = ["dotnet", files[entry], *suffix]
+            commands[label] = [files[entry], *suffix] if args.native else ["dotnet", files[entry], *suffix]
             settings[label] = {"entry": entry, "args": suffix}
     for name, exe in external.items():
         commands[name] = [exe]
@@ -47,8 +50,11 @@ def measure(args, out):
     config = {"engines": engines, "groups": settings, "runs": len(order), "order": order,
               "entities": mutation.N, "events": mutation.EVENTS, "batches": mutation.BATCHES,
               "writes_per_step": 32, "warmup_steps": 4, "measured_cycles": 3, "sha256": hashes(files)}
-    if config["sha256"]["baseline/SparseJoin.dll"] == config["sha256"]["current/SparseJoin.dll"]:
-        raise ValueError("基线与当前 SparseJoin.dll 相同，请检查构建目录")
+    if args.native:
+        config["native"] = True
+    artifact = "Mutation" if args.native else "SparseJoin.dll"
+    if config["sha256"][f"baseline/{artifact}"] == config["sha256"][f"current/{artifact}"]:
+        raise ValueError(f"基线与当前 {artifact} 相同，请检查构建目录")
     expected = mutation.reference()
     groups = {(engine, event, reads): [] for engine in engines for event in mutation.EVENTS for reads in (1, 9, 73)}
     with (out / "raw.csv").open("x", encoding="utf-8", newline="") as raw_file, \
@@ -91,12 +97,14 @@ def measure(args, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native", action="store_true", help="直接运行自包含 Mutation 或 Mutation.exe")
     for name in ("baseline", "dll", "bevy", "entt", "flecs", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
+    names = ("Mutation", "Mutation.exe") if args.native else ("Mutation.dll",)
     for path in (args.baseline, args.dll):
-        if not path.is_absolute() or path.name != "Mutation.dll":
-            parser.error("--baseline 和 --dll 需要 Mutation.dll 的绝对路径")
+        if not path.is_absolute() or path.name not in names:
+            parser.error(f"--baseline 和 --dll 需要 {' 或 '.join(names)} 的绝对路径")
     out = args.out
     if out.exists() or out.is_symlink():
         parser.error("输出路径已存在，请指定新目录")

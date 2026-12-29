@@ -1,0 +1,299 @@
+{
+  "engines": [
+    "Baseline256",
+    "Baseline1024",
+    "Baseline4096",
+    "Default256",
+    "Default1024",
+    "Default4096",
+    "Reuse256",
+    "Reuse1024",
+    "Reuse4096",
+    "Bevy",
+    "EnTT",
+    "Flecs"
+  ],
+  "groups": {
+    "Baseline256": {
+      "entry": "baseline/Mutation",
+      "args": [
+        "full",
+        "256",
+        "live"
+      ]
+    },
+    "Baseline1024": {
+      "entry": "baseline/Mutation",
+      "args": [
+        "full",
+        "1024",
+        "live"
+      ]
+    },
+    "Baseline4096": {
+      "entry": "baseline/Mutation",
+      "args": [
+        "full",
+        "4096",
+        "live"
+      ]
+    },
+    "Default256": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "live"
+      ]
+    },
+    "Default1024": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "1024",
+        "live"
+      ]
+    },
+    "Default4096": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "4096",
+        "live"
+      ]
+    },
+    "Reuse256": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "256",
+        "live",
+        "reuse"
+      ]
+    },
+    "Reuse1024": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "1024",
+        "live",
+        "reuse"
+      ]
+    },
+    "Reuse4096": {
+      "entry": "current/Mutation",
+      "args": [
+        "full",
+        "4096",
+        "live",
+        "reuse"
+      ]
+    },
+    "Bevy": {
+      "entry": "Bevy",
+      "args": []
+    },
+    "EnTT": {
+      "entry": "EnTT",
+      "args": []
+    },
+    "Flecs": {
+      "entry": "Flecs",
+      "args": []
+    }
+  },
+  "runs": 12,
+  "order": [
+    [
+      "Baseline256",
+      "Baseline1024",
+      "Flecs",
+      "Baseline4096",
+      "EnTT",
+      "Default256",
+      "Bevy",
+      "Default1024",
+      "Reuse4096",
+      "Default4096",
+      "Reuse1024",
+      "Reuse256"
+    ],
+    [
+      "Baseline1024",
+      "Baseline4096",
+      "Baseline256",
+      "Default256",
+      "Flecs",
+      "Default1024",
+      "EnTT",
+      "Default4096",
+      "Bevy",
+      "Reuse256",
+      "Reuse4096",
+      "Reuse1024"
+    ],
+    [
+      "Baseline4096",
+      "Default256",
+      "Baseline1024",
+      "Default1024",
+      "Baseline256",
+      "Default4096",
+      "Flecs",
+      "Reuse256",
+      "EnTT",
+      "Reuse1024",
+      "Bevy",
+      "Reuse4096"
+    ],
+    [
+      "Default256",
+      "Default1024",
+      "Baseline4096",
+      "Default4096",
+      "Baseline1024",
+      "Reuse256",
+      "Baseline256",
+      "Reuse1024",
+      "Flecs",
+      "Reuse4096",
+      "EnTT",
+      "Bevy"
+    ],
+    [
+      "Default1024",
+      "Default4096",
+      "Default256",
+      "Reuse256",
+      "Baseline4096",
+      "Reuse1024",
+      "Baseline1024",
+      "Reuse4096",
+      "Baseline256",
+      "Bevy",
+      "Flecs",
+      "EnTT"
+    ],
+    [
+      "Default4096",
+      "Reuse256",
+      "Default1024",
+      "Reuse1024",
+      "Default256",
+      "Reuse4096",
+      "Baseline4096",
+      "Bevy",
+      "Baseline1024",
+      "EnTT",
+      "Baseline256",
+      "Flecs"
+    ],
+    [
+      "Reuse256",
+      "Reuse1024",
+      "Default4096",
+      "Reuse4096",
+      "Default1024",
+      "Bevy",
+      "Default256",
+      "EnTT",
+      "Baseline4096",
+      "Flecs",
+      "Baseline1024",
+      "Baseline256"
+    ],
+    [
+      "Reuse1024",
+      "Reuse4096",
+      "Reuse256",
+      "Bevy",
+      "Default4096",
+      "EnTT",
+      "Default1024",
+      "Flecs",
+      "Default256",
+      "Baseline256",
+      "Baseline4096",
+      "Baseline1024"
+    ],
+    [
+      "Reuse4096",
+      "Bevy",
+      "Reuse1024",
+      "EnTT",
+      "Reuse256",
+      "Flecs",
+      "Default4096",
+      "Baseline256",
+      "Default1024",
+      "Baseline1024",
+      "Default256",
+      "Baseline4096"
+    ],
+    [
+      "Bevy",
+      "EnTT",
+      "Reuse4096",
+      "Flecs",
+      "Reuse1024",
+      "Baseline256",
+      "Reuse256",
+      "Baseline1024",
+      "Default4096",
+      "Baseline4096",
+      "Default1024",
+      "Default256"
+    ],
+    [
+      "EnTT",
+      "Flecs",
+      "Bevy",
+      "Baseline256",
+      "Reuse4096",
+      "Baseline1024",
+      "Reuse1024",
+      "Baseline4096",
+      "Reuse256",
+      "Default256",
+      "Default4096",
+      "Default1024"
+    ],
+    [
+      "Flecs",
+      "Baseline256",
+      "EnTT",
+      "Baseline1024",
+      "Bevy",
+      "Baseline4096",
+      "Reuse4096",
+      "Default256",
+      "Reuse1024",
+      "Default1024",
+      "Reuse256",
+      "Default4096"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "warmup_steps": 4,
+  "measured_cycles": 3,
+  "sha256": {
+    "baseline/Mutation": "0e5aac4c03246c41df18285e78ba406c9a149a853325a84fe47f9cf3462d09e0",
+    "current/Mutation": "26dd60707696495d5a227e36b86b52b9f07da3253f73b22d31754756abb05498",
+    "Bevy": "a4ea1ae88bd8e4ea5f78989db868ee8c00488dc81e528f1f6078b75c4999513a",
+    "EnTT": "e89047274027cd31ac45d361565aa8da9385c5c2df4470a71328d776f6497d1a",
+    "Flecs": "797abe184c7f5fb866176866b63536390d54c7053bf0a0d8cfa910df86a1c82a"
+  },
+  "native": true
+}

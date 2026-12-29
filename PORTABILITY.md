@@ -73,13 +73,19 @@ python3 experiments/FastRead/compare_publish.py "$OUT/linux/input" --out "$OUT/p
 ~~~bash
 python3 experiments/scorecard.py --results results/revision --out "$OUT/scorecard"
 python3 experiments/FastRead/rounds.py --root results/revision --out "$OUT/rounds"
-python3 -B experiments/Mutation/verify.py --root results/revision
+python3 -B experiments/Mutation/verify.py --root results/revision --owner --layout --layout-native
+python3 -B experiments/Mutation/layout_report.py --root results/revision --out "$OUT/layout-replay"
+python3 -B experiments/Mutation/layout_report.py --native --root results/revision --out "$OUT/layout-native-replay"
 dotnet build experiments/Ablations -c Release
 python3 experiments/run.py --suite all --runs 5 --out "$OUT/ablations"
 python3 -B experiments/Mutation/ablate.py --out "$OUT/ablation-mutation"
 ~~~
 
-前三行只核验已发布的结果。比较 `counts.csv`、`details.csv` 和同轮胜负表与仓库的相应文件，按字段核对并允许换行符不同。其余命令在本机重新计时。AB/BA 复测须准备 [6a16401 基线和本版两个构建](experiments/Mutation/paired.md)。新旧版本都用同一 SDK，在同一平台上交替执行。另见[分项消融说明](experiments/Mutation/ablate.md)和[变更窗口实验](experiments/JournalWindow/README.md)。区分同一份快照反复重算与直接复用求和结果。外部框架没有单列刷新阶段，比较端到端时需计入本库刷新。
+前五行只核验已发布的结果。比较 `counts.csv`、`details.csv` 和同轮胜负表与仓库的相应文件，按字段核对并允许换行符不同。其余命令在本机重新计时。AB/BA 复测须准备 [6a16401 基线和本版两个构建](experiments/Mutation/paired.md)。新旧版本都用同一 SDK，在同一平台上交替执行。另见[分项消融说明](experiments/Mutation/ablate.md)和[变更窗口实验](experiments/JournalWindow/README.md)。区分同一份快照反复重算与直接复用求和结果。外部框架没有单列刷新阶段，比较端到端时需计入本库刷新。
+
+### 复测组件反复移除和恢复
+
+按照[分配与复用实验](experiments/Mutation/layout.md)在独立的 shell 中构建基线和本次提交。先在已导入的世界执行单线程 LayoutCost，再交替运行九个固定配置和三个外部程序。JIT 与可选的 AVX2 Native AOT 分批记录，每批完整采集应有 1,224 条分配记录、144 个进程和 6,912 条读取批次。重算的阶段表、逐指标对照、分配汇总和尾部统计分别有 288、531、90 和 84 行数据。检查首次循环与后续循环各自的胜负，另报分配量和进程峰值。若外部依赖缺失，仍可返回 LayoutCost 原始结果和已发布数据的离线复算结果。
 
 ### 在 CPU 受限的机器上复测
 
