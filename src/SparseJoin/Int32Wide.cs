@@ -19,15 +19,20 @@ public static class Int32Wide
         var xs = block.Read(x);
         var ys = block.Read(y);
         var zs = block.Read(z);
-        var ids = block.Ids;
+        bool implicitIds = block.Rows.IsImplicit;
+        var ids = implicitIds ? default : block.Ids;
+        int count = block.Count;
         int i = 0;
         long sum = 0;
-        if (ids.Length >= 16)
+        if (count >= 16)
         {
             Vector512<long> even = Vector512<long>.Zero, odd = Vector512<long>.Zero;
             Vector512<long> zLo = Vector512<long>.Zero, zHi = Vector512<long>.Zero;
             Vector512<long> idLo = Vector512<long>.Zero, idHi = Vector512<long>.Zero;
-            for (; i <= ids.Length - 16; i += 16)
+            var next = implicitIds
+                ? Vector512.Create((long)block.Rows.Start) + Vector512.Create(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L)
+                : Vector512<long>.Zero;
+            for (; i <= count - 16; i += 16)
             {
                 var vx = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(xs), (nuint)i);
                 var vy = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(ys), (nuint)i);
@@ -38,13 +43,25 @@ public static class Int32Wide
                 // 先符号扩展再独立累加，避免在 32 位通道中溢出。
                 zLo += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(zs), (nuint)i));
                 zHi += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(zs), (nuint)(i + 8)));
-                idLo += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)i));
-                idHi += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)(i + 8)));
+                if (implicitIds)
+                {
+                    idLo += next;
+                    idHi += next + Vector512.Create(8L);
+                    next += Vector512.Create(16L);
+                }
+                else
+                {
+                    idLo += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)i));
+                    idHi += Avx512F.ConvertToVector512Int64(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)(i + 8)));
+                }
             }
             sum = unchecked(Vector512.Sum((even + odd) + ((zLo + zHi) + (idLo + idHi))) + i);
         }
-        for (; i < ids.Length; i++)
-            sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + ids[i] + 1);
+        for (; i < count; i++)
+        {
+            int id = block.Rows.IdAt(i);
+            sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + id + 1);
+        }
         return sum;
     }
 }

@@ -35,6 +35,11 @@ public sealed record QueryOptions
     public RefreshMode Refresh { get; init; } = RefreshMode.Adaptive;
     /// <summary>快照按实体查找行时使用的块内索引，默认使用 Rank。</summary>
     public LookupMode Lookup { get; init; } = LookupMode.Rank;
+    /// <summary>
+    /// 完整命中块内有效编号时（含满尾块）用起点和行数表示 ID，优先于 Lookup，直接按偏移查找。
+    /// 默认关闭。开启后首次读取此类块的 Block.Ids 才会分配并保留 ID 数组。
+    /// </summary>
+    public bool ImplicitFullBlockIds { get; init; }
     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
     public bool ShareColumns { get; init; } = true;
     /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>
@@ -196,18 +201,18 @@ public sealed class Query
                 if (share && projected[j].ValueStamps[i] <= lastCheckedVersion)
                     columns[j] = previous!.ColumnAt(j);
                 else if (restored && (projected[j].ValueStamps[i] <= saved.Version ||
-                    projected[j].MatchesDense(rows.Ids, saved.Block!.ColumnAt(j))))
+                    projected[j].MatchesDense(rows, saved.Block!.ColumnAt(j))))
                     columns[j] = saved.Block!.ColumnAt(j);
-                else if (options.ShareSourcePages && projected[j].SharePage(rows.Ids) is { } page)
+                else if (options.ShareSourcePages && projected[j].SharePage(rows) is { } page)
                     columns[j] = page;
                 else
                 {
-                    columns[j] = projected[j].Copy(rows.Ids);
+                    columns[j] = projected[j].Copy(rows);
                     copied++;
                 }
             }
             blocks[i] = new Block(projection, rows, columns);
-            matches += rows.Ids.Length - (previous?.Count ?? 0);
+            matches += rows.Count - (previous?.Count ?? 0);
             indexBytes += rows.Bytes - (previous?.Rows.Bytes ?? 0);
         }
 
@@ -240,7 +245,7 @@ public sealed class Query
             for (int j = 0; j < projected.Length; j++)
             {
                 if (projected[j].ValueStamps[i] <= lastCheckedVersion) continue;
-                var page = projected[j].SharePage(block.Rows.Ids);
+                var page = projected[j].SharePage(block.Rows);
                 if (page is null || !ReferenceEquals(page, block.ColumnAt(j))) return false;
             }
         }
@@ -263,7 +268,8 @@ public sealed class Query
         foreach (ulong word in words) count += BitOperations.PopCount(word);
         var source = world.BlockGenerations(block);
         if (saved != null && saved.Matches(words, count, source)) return saved;
-        var ids = count == 0 ? Array.Empty<int>() : new int[count];
+        var ids = options.ImplicitFullBlockIds && count == source.Length ? null
+            : count == 0 ? Array.Empty<int>() : new int[count];
         uint[] generations;
         int start = block * world.BlockSize;
         int length = source.Length;
@@ -277,7 +283,8 @@ public sealed class Query
                 while (words[w] == ulong.MaxValue) w++;
                 gap = w * 64 + BitOperations.TrailingZeroCount(~words[w]);
             }
-            for (int i = 0; i < gap; i++) ids[i] = start + i;
+            if (ids != null)
+                for (int i = 0; i < gap; i++) ids[i] = start + i;
             bool full = options.ShareGenerationVectors && count == world.BlockSize;
             if (full && fullGenerations != null && source.SequenceEqual(fullGenerations))
                 generations = fullGenerations;
@@ -288,7 +295,7 @@ public sealed class Query
                 source[..gap].CopyTo(generations);
                 if (gap < count)
                 {
-                    for (int i = gap; i < count; i++) ids[i] = start + i + 1;
+                    for (int i = gap; i < count; i++) ids![i] = start + i + 1;
                     source[(gap + 1)..].CopyTo(generations.AsSpan(gap));
                 }
                 if (full) fullGenerations ??= generations;
@@ -304,7 +311,7 @@ public sealed class Query
                 while (bits != 0)
                 {
                     int id = start + w * 64 + BitOperations.TrailingZeroCount(bits);
-                    ids[row] = id;
+                    ids![row] = id;
                     generations[row++] = source[id - start];
                     bits &= bits - 1;
                 }
@@ -312,7 +319,8 @@ public sealed class Query
         }
 
         // 过滤条件变动后结果可能相同；同 ID 销毁重建则必须换掉旧代际。
-        if (previous is not null && ids.AsSpan().SequenceEqual(previous.Ids)
+        if (previous is not null && (ids is null ? previous.IsImplicit
+                : !previous.IsImplicit && ids.AsSpan().SequenceEqual(previous.Ids))
             && generations.AsSpan().SequenceEqual(previous.Generations))
             return previous;
         return new RowIndex(start, ids, generations, options.Lookup, words);

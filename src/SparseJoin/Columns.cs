@@ -89,9 +89,9 @@ public abstract class Column
     }
 
     internal abstract int RemoveMember(int id, long version);
-    internal abstract Array? SharePage(int[] ids);
-    internal abstract bool MatchesDense(int[] ids, Array previous);
-    internal abstract Array Copy(int[] ids);
+    internal abstract Array? SharePage(RowIndex rows);
+    internal abstract bool MatchesDense(RowIndex rows, Array previous);
+    internal abstract Array Copy(RowIndex rows);
 }
 
 /// <summary>按实体编号存储非托管值的类型化列。通过所属世界写入，通过快照读取。</summary>
@@ -275,28 +275,30 @@ public sealed class Column<T> : Column where T : unmanaged
         return ChangeMembership(id, false, version);
     }
 
-    internal override Array? SharePage(int[] ids)
+    internal override Array? SharePage(RowIndex rows)
     {
-        if (pages == null || ids.Length == 0 || (ids[0] & mask) != 0) return null;
-        ref var page = ref pages[ids[0] >> shift];
+        if (pages == null || rows.Count == 0) return null;
+        int first = rows.IdAt(0);
+        if ((first & mask) != 0) return null;
+        ref var page = ref pages[first >> shift];
         // 查询的 ID 严格递增，因此首尾和长度足以证明整页连续，短尾页按实际长度判断。
-        if (page.Values == null || page.Values.Length != ids.Length || page.Count != ids.Length ||
-            ids[^1] - ids[0] != ids.Length - 1) return null;
+        if (page.Values == null || page.Values.Length != rows.Count || page.Count != rows.Count ||
+            rows.IdAt(rows.Count - 1) - first != rows.Count - 1) return null;
         page.Shared = true;
         return page.Values;
     }
 
-    internal override bool MatchesDense(int[] ids, Array previous)
+    internal override bool MatchesDense(RowIndex rows, Array previous)
     {
-        if (dense == null || ids.LongLength * Unsafe.SizeOf<T>() > int.MaxValue) return false;
-        if (ids.Length == 0) return true;
-        int split = RowIndex.FirstRunLength(ids);
+        if (dense == null || (long)rows.Count * Unsafe.SizeOf<T>() > int.MaxValue) return false;
+        if (rows.Count == 0) return true;
+        int split = rows.IsImplicit ? rows.Count : RowIndex.FirstRunLength(rows.Ids);
         if (split < 0) return false;
         // 按原始字节判断，包括浮点符号位和 NaN 的不同载荷，不调用组件的相等运算。
         var values = (T[])previous;
-        return MemoryMarshal.AsBytes(dense.AsSpan(ids[0], split)).SequenceEqual(
+        return MemoryMarshal.AsBytes(dense.AsSpan(rows.IdAt(0), split)).SequenceEqual(
                    MemoryMarshal.AsBytes(values.AsSpan(0, split))) &&
-               (split == ids.Length || MemoryMarshal.AsBytes(dense.AsSpan(ids[split], ids.Length - split))
+               (split == rows.Count || MemoryMarshal.AsBytes(dense.AsSpan(rows.IdAt(split), rows.Count - split))
                    .SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan(split))));
     }
 
@@ -310,25 +312,41 @@ public sealed class Column<T> : Column where T : unmanaged
         return true;
     }
 
-    internal override Array Copy(int[] ids)
+    internal override Array Copy(RowIndex rows)
     {
-        if (ids.Length == 0) return Array.Empty<T>();
-        var values = new T[ids.Length];
+        if (rows.Count == 0) return Array.Empty<T>();
+        if (dense != null && rows.IsImplicit) return dense.AsSpan(rows.Start, rows.Count).ToArray();
+        var values = new T[rows.Count];
         if (dense != null)
         {
+            var ids = rows.Ids;
             if (!TryCopyRuns(dense, ids[0], ids, values))
                 for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
         }
         else if (compact != null)
         {
-            for (int i = 0; i < ids.Length; i++)
+            for (int i = 0; i < rows.Count; i++)
             {
-                int id = ids[i];
+                int id = rows.IdAt(i);
                 values[i] = compact[id >> 6]![Rank(bitmap![id >> 6], id)];
+            }
+        }
+        else if (rows.IsImplicit)
+        {
+            int copied = 0;
+            while (copied < values.Length)
+            {
+                int id = rows.Start + copied;
+                var page = pages![id >> shift].Values!;
+                int offset = id & mask;
+                int count = Math.Min(page.Length - offset, values.Length - copied);
+                page.AsSpan(offset, count).CopyTo(values.AsSpan(copied));
+                copied += count;
             }
         }
         else
         {
+            var ids = rows.Ids;
             // ID 严格递增，首尾同页即可用页内偏移分段复制。
             if ((ids[0] >> shift) == (ids[^1] >> shift) &&
                 TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, ids, values))

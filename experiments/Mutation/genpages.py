@@ -20,7 +20,7 @@ import process_metrics
 from verify_current import unique_dict
 
 
-def protocol(hashes, scheduling=False, restore=False):
+def protocol(hashes, scheduling=False, restore=False, ids=False):
     verify.check_hashes(hashes, {"Mutation": None})
     if scheduling:
         settings = [(n, "timed") for n in (4, 6, 8, 16)]
@@ -29,10 +29,13 @@ def protocol(hashes, scheduling=False, restore=False):
                                             "cold", "genpages", "schedule"] for n, wait in settings}
         first, repeats = (0, 1, 7, 2, 6, 3, 5, 4), 2
     else:
-        profiles = ("genpages", "setcurrent") if restore else ("densex", "genpages")
+        if ids:
+            profiles = ("setcurrent", "rangeids")
+        else:
+            profiles = ("genpages", "setcurrent") if restore else ("densex", "genpages")
         groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold", profile, "trace"]
                   for n in (8, 16) for profile in profiles}
-        first, repeats = (0, 1, 3, 2), 6 if restore else 3
+        first, repeats = (0, 1, 3, 2), 6 if restore or ids else 3
     engines = list(groups)
     count = len(engines)
     order = [[engines[(i + shift) % count] for i in first] for shift in range(count)] * repeats
@@ -43,6 +46,8 @@ def protocol(hashes, scheduling=False, restore=False):
         config["scheduling"] = True
     elif restore:
         config["restore"] = True
+    elif ids:
+        config["ids"] = True
     return config
 
 
@@ -114,7 +119,8 @@ def report(out, config, execute):
 
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(data["sha256"], data.get("scheduling", False), data.get("restore", False))
+    config = protocol(data["sha256"], data.get("scheduling", False), data.get("restore", False),
+                      data.get("ids", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
@@ -144,6 +150,7 @@ def main():
     mode.add_argument("--verify", type=Path)
     mode.add_argument("--scheduling", action="store_true", help="仅采集 genpages 分区与等待策略诊断组")
     mode.add_argument("--restore", action="store_true", help="对照 genpages 与 setcurrent 的 Z 恢复路径")
+    mode.add_argument("--ids", action="store_true", help="对照 setcurrent 与 rangeids 的整块 ID 表示")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -158,7 +165,7 @@ def main():
         parser.error("--out 需要新目录")
     entry = args.exe.resolve()
     files = {"Mutation": entry}
-    config = protocol(layout.hashes(files), args.scheduling, args.restore)
+    config = protocol(layout.hashes(files), args.scheduling, args.restore, args.ids)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=f".{args.out.name}-") as staging:
         out = Path(staging)

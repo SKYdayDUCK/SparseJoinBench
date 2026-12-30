@@ -15,7 +15,8 @@ if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
     (trace && args[8] != "trace" && !scheduling) ||
     (profile != null && (args[1] != "256" || (!scheduling && (args[4] is not ("8" or "16") || args[5] != "timed")) ||
         profile is not ("entries" or "span" or "direct" or "paged" or "share" or "vectors" or
-            "remove" or "range" or "overlap" or "densex" or "genpages" or "setcurrent" or "nocow" or "novector" or "directremove"))) ||
+            "remove" or "range" or "overlap" or "densex" or "genpages" or "setcurrent" or "rangeids" or
+            "nocow" or "novector" or "directremove"))) ||
     (cold && (args[2] != "update" || args[6] != "cold")) ||
     (args.Length >= 3 && args[2] != "live" && !(extended && args[2] == "update")) ||
     (args.Length >= 4 && args[3] != "reuse") ||
@@ -37,7 +38,7 @@ var waitMode = wait switch
 string engine = args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
-bool setCurrent = profile == "setcurrent";
+bool setCurrent = profile is "setcurrent" or "rangeids";
 bool pageGenerations = profile == "genpages" || setCurrent;
 bool overlap = pageGenerations || profile is "overlap" or "densex";
 bool range = overlap || profile is "range" or "nocow" or "novector";
@@ -65,6 +66,7 @@ try
     query = args.Length >= 4 ? selection.Build(new QueryOptions
     {
         ReusePreviousLayout = true,
+        ImplicitFullBlockIds = profile == "rangeids",
         ShareSourcePages = profile is "share" or "vectors" or "remove" || (range && profile != "nocow"),
         ShareGenerationVectors = profile is "vectors" or "remove" || (range && profile != "novector"),
         Lookup = range ? LookupMode.Adaptive : LookupMode.Rank
@@ -198,7 +200,7 @@ static (Column<int>, Column<int>, Column<int>) Import(World world, string? profi
         return world.InitializeDense<int>(name, (int firstId, Span<int> destination) =>
         {
             for (int i = 0; i < destination.Length; i++) destination[i] = (firstId + i) % divisor + 1;
-        }, (profile is "densex" or "genpages" or "setcurrent") && name == "X" ? 0 : pageSize);
+        }, (profile is "densex" or "genpages" or "setcurrent" or "rangeids") && name == "X" ? 0 : pageSize);
     }
     return (Load("X", 251), Load("Y", 241), Load("Z", 239));
 }

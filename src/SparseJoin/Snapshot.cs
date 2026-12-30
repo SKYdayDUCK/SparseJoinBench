@@ -40,19 +40,22 @@ internal sealed class Projection
 // 仅列值改变时，行、代际和查找表作为整体复用。
 internal sealed class RowIndex
 {
-    internal readonly int[] Ids;
+    private int[]? ids;
     internal readonly uint[] Generations;
-    private readonly int start;
+    internal int Start { get; }
+    internal int Count => Generations.Length;
+    internal bool IsImplicit { get; }
     private readonly bool contiguous;
     private readonly ulong[] bitmap = [];
     private readonly int[] index = [];
 
-    internal RowIndex(int start, int[] ids, uint[] generations, LookupMode lookup, ulong[] words)
+    internal RowIndex(int start, int[]? ids, uint[] generations, LookupMode lookup, ulong[] words)
     {
-        this.start = start;
-        Ids = ids;
+        Start = start;
+        this.ids = ids;
+        IsImplicit = ids is null;
         Generations = generations;
-        if (ids.Length == 0) return;
+        if (ids is null || ids.Length == 0) return;
         if (lookup == LookupMode.Adaptive)
         {
             if (ids[^1] - ids[0] == ids.Length - 1)
@@ -85,23 +88,39 @@ internal sealed class RowIndex
 
     internal long Bytes => bitmap.LongLength * sizeof(ulong) + index.LongLength * sizeof(int);
 
+    internal int IdAt(int row) => IsImplicit ? Start + row : ids![row];
+
+    internal int[] Ids
+    {
+        get
+        {
+            var current = Volatile.Read(ref ids);
+            if (current != null) return current;
+            var expanded = new int[Count];
+            for (int i = 0; i < expanded.Length; i++) expanded[i] = Start + i;
+            // 并发首次读取只发布一个完整数组，布局仍按隐式编号处理。
+            return Interlocked.CompareExchange(ref ids, expanded, null) ?? expanded;
+        }
+    }
+
     internal bool Matches(ReadOnlySpan<ulong> words, int count, ReadOnlySpan<uint> generations)
     {
-        if (count != Ids.Length) return false;
+        if (count != Count) return false;
         if (count == 0) return true;
+        if (IsImplicit) return generations.SequenceEqual(Generations);
+        var explicitIds = ids!;
         if (bitmap.Length != 0)
         {
             if (!words.SequenceEqual(bitmap)) return false;
-            int split = FirstRunLength(Ids);
+            int split = FirstRunLength(explicitIds);
             if (split >= 0)
-                return generations.Slice(Ids[0] - start, split).SequenceEqual(Generations.AsSpan(0, split)) &&
-                    (split == count || generations.Slice(Ids[split] - start, count - split).SequenceEqual(Generations.AsSpan(split)));
+                return generations.Slice(explicitIds[0] - Start, split).SequenceEqual(Generations.AsSpan(0, split)) &&
+                    (split == count || generations.Slice(explicitIds[split] - Start, count - split).SequenceEqual(Generations.AsSpan(split)));
         }
         // 行数相等时，逐个确认旧 ID 仍然命中即可排除新增或缺失的行。
         for (int i = 0; i < count; i++)
         {
-            int id = Ids[i];
-            int local = id - start;
+            int local = explicitIds[i] - Start;
             if (bitmap.Length == 0 && (words[local >> 6] & (1UL << (local & 63))) == 0) return false;
             if (generations[local] != Generations[i]) return false;
         }
@@ -127,14 +146,15 @@ internal sealed class RowIndex
 
     internal int Find(int id)
     {
-        if (Ids.Length == 0) return -1;
+        if (Count == 0) return -1;
+        int local = id - Start;
+        if (IsImplicit) return (uint)local < (uint)Count ? local : -1;
         if (index.Length == 0)
         {
-            if (!contiguous) return Array.BinarySearch(Ids, id);
-            int row = id - Ids[0];
-            return (uint)row < (uint)Ids.Length ? row : -1;
+            if (!contiguous) return Array.BinarySearch(ids!, id);
+            int row = id - ids![0];
+            return (uint)row < (uint)Count ? row : -1;
         }
-        int local = id - start;
         if (bitmap.Length == 0) return index[local] - 1;
         int word = local >> 6;
         ulong bit = 1UL << (local & 63);
@@ -160,18 +180,33 @@ public sealed class Block
     internal Array ColumnAt(int index) => columns[index];
 
     /// <summary>本块的匹配行数，可能为零。</summary>
-    public int Count => Rows.Ids.Length;
-    /// <summary>匹配实体的绝对 ID。</summary>
+    public int Count => Rows.Count;
+    /// <summary>匹配实体的绝对 ID。隐式满块首次读取时分配并缓存整块 ID 数组，耗时与行数成正比。</summary>
     public ReadOnlySpan<int> Ids => Rows.Ids;
     /// <summary>与每行 ID 对应的快照代际。</summary>
     public ReadOnlySpan<uint> Generations => Rows.Generations;
 
-    /// <summary>按块内行号恢复捕获时的实体句柄。写回世界前可用 World.IsAlive 检查代际。</summary>
-    public Entity GetEntity(int row)
+    /// <summary>按块内行号读取绝对 ID，无需展开隐式编号。行号越界时抛出 ArgumentOutOfRangeException。</summary>
+    public int GetId(int row)
     {
         if ((uint)row >= Count) throw new ArgumentOutOfRangeException(nameof(row));
-        return new Entity(projection.Identity, Rows.Ids[row], Rows.Generations[row]);
+        return Rows.IdAt(row);
     }
+
+    /// <summary>常数时间判断非空块的 ID 是否连续。成功时返回起始编号，空块或不连续时返回 false 并将 firstId 置零。</summary>
+    public bool TryGetIdRange(out int firstId)
+    {
+        if (Count > 0)
+        {
+            firstId = Rows.IdAt(0);
+            if (Rows.IdAt(Count - 1) - firstId == Count - 1) return true;
+        }
+        firstId = 0;
+        return false;
+    }
+
+    /// <summary>按块内行号恢复捕获时的实体句柄。写回世界前可用 World.IsAlive 检查代际。</summary>
+    public Entity GetEntity(int row) => new(projection.Identity, GetId(row), Rows.Generations[row]);
 
     /// <summary>读取投影列。传入其他世界或未投影的列会抛出 ArgumentException。</summary>
     public ReadOnlySpan<T> Read<T>(Column<T> column) where T : unmanaged =>
@@ -219,7 +254,7 @@ public sealed partial class Snapshot
     public int Count { get; }
     /// <summary>包含空块的块数。</summary>
     public int BlockCount => blocks.Length;
-    /// <summary>位图与前缀或稠密索引的字节数，含尾块填充。空块、二分和范围直算为零。不含公共 ID、代际、列及对象头。</summary>
+    /// <summary>位图与前缀或稠密索引的字节数，含尾块填充。空块、二分和范围直算（含隐式满块）为零。不含 ID 数组及其惰性缓存、代际、列及对象头。</summary>
     public long IndexBytes { get; }
 
     /// <summary>按从零开始的块号取得数据，包含空块。</summary>

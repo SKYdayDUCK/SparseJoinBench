@@ -69,14 +69,20 @@ public static class Int32Kernels
         var xs = block.Read(x);
         var ys = block.Read(y);
         var zs = block.Read(z);
-        var ids = block.Ids;
+        bool implicitIds = block.Rows.IsImplicit;
+        int start = block.Rows.Start;
+        var ids = implicitIds ? default : block.Ids;
+        int count = block.Count;
         int i = 0;
         long sum = 0;
-        if (simd && Avx2.IsSupported && ids.Length >= 8)
+        if (simd && Avx2.IsSupported && count >= 8)
         {
             Vector256<long> even = Vector256<long>.Zero, odd = Vector256<long>.Zero;
             Vector256<long> zSum = Vector256<long>.Zero, idSum = Vector256<long>.Zero;
-            for (; i <= ids.Length - 8; i += 8)
+            // 隐式块按行生成绝对编号，不触发 Ids 数组物化。
+            var next = implicitIds ? Vector256.Create((long)start) + Vector256.Create(0L, 1L, 2L, 3L)
+                                   : Vector256<long>.Zero;
+            for (; i <= count - 8; i += 8)
             {
                 var vx = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(xs), (nuint)i);
                 var vy = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ys), (nuint)i);
@@ -85,33 +91,59 @@ public static class Int32Kernels
                 odd += Avx2.Multiply(Avx2.ShiftRightLogical(vx.AsUInt64(), 32).AsInt32(),
                                      Avx2.ShiftRightLogical(vy.AsUInt64(), 32).AsInt32());
                 var (zLo, zHi) = Vector256.Widen(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(zs), (nuint)i));
-                var (idLo, idHi) = Vector256.Widen(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)i));
                 zSum += zLo + zHi;
-                idSum += idLo + idHi;
+                if (implicitIds)
+                {
+                    idSum += next + (next + Vector256.Create(4L));
+                    next += Vector256.Create(8L);
+                }
+                else
+                {
+                    var (idLo, idHi) = Vector256.Widen(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(ids), (nuint)i));
+                    idSum += idLo + idHi;
+                }
             }
             sum = unchecked(Vector256.Sum(even + odd + zSum + idSum) + i);
         }
-        else if (ids.Length >= 4)
+        else if (count >= 4)
         {
             // 四列共享行数。独立累加后按 64 位回绕合并，保留每行的实际实体编号。
-            xs = xs[..ids.Length];
-            ys = ys[..ids.Length];
-            zs = zs[..ids.Length];
+            xs = xs[..count];
+            ys = ys[..count];
+            zs = zs[..count];
             long a = 0, b = 0, c = 0, d = 0;
             unchecked
             {
-                for (; i <= ids.Length - 4; i += 4)
+                for (; i <= count - 4; i += 4)
                 {
-                    a += (long)xs[i] * ys[i] + zs[i] + ids[i] + 1;
-                    b += (long)xs[i + 1] * ys[i + 1] + zs[i + 1] + ids[i + 1] + 1;
-                    c += (long)xs[i + 2] * ys[i + 2] + zs[i + 2] + ids[i + 2] + 1;
-                    d += (long)xs[i + 3] * ys[i + 3] + zs[i + 3] + ids[i + 3] + 1;
+                    a += (long)xs[i] * ys[i] + zs[i] + 1;
+                    b += (long)xs[i + 1] * ys[i + 1] + zs[i + 1] + 1;
+                    c += (long)xs[i + 2] * ys[i + 2] + zs[i + 2] + 1;
+                    d += (long)xs[i + 3] * ys[i + 3] + zs[i + 3] + 1;
+                    if (implicitIds)
+                    {
+                        int first = start + i;
+                        a += first;
+                        b += first + 1;
+                        c += first + 2;
+                        d += first + 3;
+                    }
+                    else
+                    {
+                        a += ids[i];
+                        b += ids[i + 1];
+                        c += ids[i + 2];
+                        d += ids[i + 3];
+                    }
                 }
                 sum = (a + b) + (c + d);
             }
         }
-        for (; i < ids.Length; i++)
-            sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + ids[i] + 1);
+        for (; i < count; i++)
+        {
+            int id = implicitIds ? start + i : ids[i];
+            sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + id + 1);
+        }
         return sum;
     }
 }
