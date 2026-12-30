@@ -329,6 +329,33 @@ Console.WriteLine(after.GetBlock(0).Read(hp)[8]);  // 65
 
 `ShareGenerationVectors` 也默认关闭。每个查询最多保留一份满块的代次数组作为参照。若另一满块每一行的代次与参照完全一致，两块可共用这份只读数组，各自的绝对编号仍然独立。某个槽位被销毁并重建后，代次不一致的块单独保存代次。旧句柄不会因此指向新对象。部分命中和短尾块沿用独立数组。
 
+### 值没有改变时，能否沿用整个快照的块目录
+
+游戏服务器可能每次都下发一批组件值，其中许多与上一帧完全相同。写入时可以按字节判断是否需要分离共享页。刷新时还可以检查所有发生过写入的投影页是否仍然与旧快照引用同一数组。如果都相同，并且相关的成员关系和代次没有变化，写者可以只发布新的快照对象，沿用旧快照的整个块目录。
+
+~~~csharp
+var world = World.CreateDense(512, 256);
+var hp = world.InitializeDense<int>("hp", (_, page) => page.Fill(100), 256);
+var query = world.Select(hp).Build(new QueryOptions
+{
+    ShareColumns = true,
+    ShareSourcePages = true,
+    ReuseUnchangedPages = true
+});
+var before = query.Refresh();
+world.Set(world.GetEntity(8), hp, 100);
+var after = query.Refresh();
+Console.WriteLine(after.Version - before.Version);             // 1
+Console.WriteLine(query.LastRefresh.BlocksBuilt);              // 0
+Console.WriteLine(query.LastRefresh.BlocksShared);             // 2
+Console.WriteLine(ReferenceEquals(before, after));             // False
+Console.WriteLine(ReferenceEquals(before.GetBlock(0), after.GetBlock(0))); // True
+~~~
+
+`ReuseUnchangedPages` 默认关闭。它要求同时开启 `ShareColumns` 和 `ShareSourcePages`，只作用于增量刷新。假设同一批还把编号 300 的生命改为 90，第二页会换成另一个数组。此时整批走常规增量刷新，不能只检查第一个写入的实体就下结论。成员增删、实体重建和变更投影无法提供完整共享页时也会退出这条路径。
+
+新快照保留本次变更块的记录。绑定固定纯函数的 `IncrementalSum` 发现两份快照共用整个目录时可以直接沿用上次总数，`LastRecomputedBlocks` 为 0。普通全量遍历仍会逐行执行。若更新几乎总会改变值，额外的页检查也会占用时间，可以保持默认配置。
+
 ### 选择源列布局
 
 同一世界可以混用下列布局。每次导入都会创建独立列，校验失败不会注册列或改变世界版本。`ImportCompact` 会读取两遍输入，调用期间不得修改传入的 `ReadOnlySpan` 所引用的底层存储。
@@ -458,7 +485,7 @@ using var sharedHost = SnapshotWorkers.ForHost();
 
 ## 9　复用部分和或批量求和
 
-第 2 节的 `IncrementalSum` 保存最近一次成功求和的快照和各块部分和。同一快照直接复用总数，换快照时只重算同一位置上引用改变的块。连续读取同一查询发布的相邻快照时，库从上次总和里减去变化块的旧小计，再加上新小计。例如两块的旧小计是 15 和 20，第二块变为 24，新总和就是 `35 - 20 + 24 = 39`。允许跳过版本或回看旧快照，此时重新比较块引用并汇总小计。不同查询即使版本号相等，也不能直接套用另一查询的变化清单。`totalHp.LastRecomputedBlocks` 显示最近一次成功重算的块数。
+第 2 节的 `IncrementalSum` 保存最近一次成功求和的快照和各块部分和。同一快照或共用同一个块目录的快照直接复用总数，换目录时只重算同一位置上引用改变的块。连续读取同一查询发布的相邻快照时，库从上次总和里减去变化块的旧小计，再加上新小计。例如两块的旧小计是 15 和 20，第二块变为 24，新总和就是 `35 - 20 + 24 = 39`。允许跳过版本或回看旧快照，此时重新比较块引用并汇总小计。不同查询即使版本号相等，也不能直接套用另一查询的变化清单。`totalHp.LastRecomputedBlocks` 显示最近一次成功重算的块数。
 
 回调必须是固定纯函数。可以捕获固定列句柄，不要读取变化中的倍率、时间或其他外部状态，也不要依靠回调产生副作用。默认串行，调用 `totalHp.Sum(after, workers, minRowsPerWorker: 8192)` 时，内置执行器按变化块的总行数限制并行度。失败保留上次成功结果。`totalHp.Clear()` 释放快照引用和工作数组，下次全部重算。
 

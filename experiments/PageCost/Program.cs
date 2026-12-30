@@ -3,9 +3,10 @@ using SparseJoin;
 using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 1 || args[0] is not ("standard" or "nocow" or "novector" or "nohistory" or "smallpage"))
+if (args.Length != 1 || args[0] is not ("standard" or "nocow" or "novector" or "nohistory" or "smallpage"
+    or "reuse" or "densex" or "densez"))
 {
-    Console.Error.WriteLine("用法：PageCost <standard|nocow|novector|nohistory|smallpage>");
+    Console.Error.WriteLine("用法：PageCost <standard|nocow|novector|nohistory|smallpage|reuse|densex|densez>");
     return 2;
 }
 
@@ -13,20 +14,21 @@ string mode = args[0];
 const int Width = 256, Recreated = 4096;
 int pageSize = mode == "smallpage" ? 128 : Width;
 var world = World.CreateDense(1 << 20, Width);
-Column<int> Load(string name, int divisor) =>
+Column<int> Load(string name, int divisor, int size) =>
     world.InitializeDense<int>(name, (int firstId, Span<int> destination) =>
     {
         for (int i = 0; i < destination.Length; i++) destination[i] = (firstId + i) % divisor + 1;
-    }, pageSize);
-var x = Load("X", 251);
-var y = Load("Y", 241);
-var z = Load("Z", 239);
+    }, size);
+var x = Load("X", 251, mode == "densex" ? 0 : pageSize);
+var y = Load("Y", 241, pageSize);
+var z = Load("Z", 239, mode == "densez" ? 0 : pageSize);
 var query = world.Select(x, y, z).Build(new QueryOptions
 {
     Lookup = LookupMode.Adaptive,
     ShareSourcePages = mode != "nocow",
     ShareGenerationVectors = mode != "novector",
-    ReusePreviousLayout = mode != "nohistory"
+    ReusePreviousLayout = mode != "nohistory",
+    ReuseUnchangedPages = mode == "reuse"
 });
 var snapshot = query.Refresh();
 using var workers = new SnapshotWorkers(8, WorkerWaitMode.Timed, 500);

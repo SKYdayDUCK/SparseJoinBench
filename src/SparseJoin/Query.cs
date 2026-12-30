@@ -39,6 +39,11 @@ public sealed record QueryOptions
     public bool ShareColumns { get; init; } = true;
     /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>
     public bool ShareSourcePages { get; init; }
+    /// <summary>
+    /// 同时启用 ShareColumns 和 ShareSourcePages 时，若增量刷新仅涉及值写入且所有变更投影仍引用原页，
+    /// 则发布新版本并沿用全部块。默认关闭。
+    /// </summary>
+    public bool ReuseUnchangedPages { get; init; }
     /// <summary>允许命中全部编号的完整块复用本查询首个满块的只读代次数组，仅在代次逐项相同时复用。默认关闭。</summary>
     public bool ShareGenerationVectors { get; init; }
     /// <summary>
@@ -159,6 +164,15 @@ public sealed class Query
                     for (int i = 0; i < count; i++)
                         if (changes[i] != Change.Clean) changed[nextIndex++] = i;
                 }
+                if (options.ReuseUnchangedPages && options.ShareColumns && options.ShareSourcePages &&
+                    structural == 0 && CanReusePages(old!, changed))
+                {
+                    var reused = old!.ReuseBlocks(world.Version, changed);
+                    lastCheckedVersion = world.Version;
+                    LastRefresh = new RefreshStats(0, 0, count, false);
+                    Volatile.Write(ref current, reused);
+                    return reused;
+                }
             }
         }
 
@@ -216,6 +230,21 @@ public sealed class Query
         LastRefresh = new RefreshStats(built, copied, count - built, full);
         Volatile.Write(ref current, next);
         return next;
+    }
+
+    private bool CanReusePages(Snapshot old, int[] changed)
+    {
+        foreach (int i in changed)
+        {
+            var block = old.GetBlock(i);
+            for (int j = 0; j < projected.Length; j++)
+            {
+                if (projected[j].ValueStamps[i] <= lastCheckedVersion) continue;
+                var page = projected[j].SharePage(block.Rows.Ids);
+                if (page is null || !ReferenceEquals(page, block.ColumnAt(j))) return false;
+            }
+        }
+        return true;
     }
 
     private Change Changed(int block, long version)

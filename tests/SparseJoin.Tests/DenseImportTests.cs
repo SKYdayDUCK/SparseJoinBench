@@ -21,6 +21,8 @@ internal static class DenseImportTests
         foreach (bool persistent in new[] { true, false }) Import(persistent);
         SharedPages();
         SameBits();
+        ReuseUnchangedPages();
+        PageReuseFallbacks();
         SharedLayoutHistory();
         Fallbacks();
         PageSlices();
@@ -223,6 +225,83 @@ internal static class DenseImportTests
         Check(Bits(original) == 0 && Bits(restored) == 0);
     }
 
+    private static void ReuseUnchangedPages()
+    {
+        var w = World.CreateDense(131, 64);
+        var x = w.InitializeDense<int>("数量", (_, page) => page.Fill(1), 64);
+        var y = w.InitializeDense<int>("权重", (_, page) => page.Fill(2), 64);
+        var query = w.Select(x, y).Build(new() { ShareSourcePages = true, ReuseUnchangedPages = true });
+        var first = query.Refresh();
+        var sum = new IncrementalSum(block =>
+        {
+            long result = 0;
+            foreach (int value in block.Read(y)) result += value;
+            return result;
+        });
+        Check(sum.Sum(first) == 262 && sum.LastRecomputedBlocks == 3);
+        var head = w.GetEntity(0);
+        var tail = w.GetEntity(130);
+        w.Set(head, x, 1);
+        w.Set(tail, x, 1);
+        w.Set(tail, y, 2);
+        var reused = query.Refresh();
+        Check(reused.Version == w.Version && reused.Version == first.Version + 3);
+        Check(ReferenceEquals(query.Capture(), reused) && ReferenceEquals(query.Refresh(), reused));
+        Check(reused.Count == first.Count && reused.IndexBytes == first.IndexBytes);
+        for (int i = 0; i < first.BlockCount; i++) Check(ReferenceEquals(first.GetBlock(i), reused.GetBlock(i)));
+        Check(sum.Sum(reused) == 262 && sum.LastRecomputedBlocks == 0);
+        w.Set(head, x, 1);
+        query.Refresh();
+        w.Set(tail, y, 2);
+        var skipped = query.Refresh();
+        Check(query.LastRefresh == new RefreshStats(0, 0, 3, false));
+        Check(sum.Sum(skipped) == 262 && sum.LastRecomputedBlocks == 0);
+
+        // 一个投影换页时整批回退，包括只写入同值的首块。
+        w.Set(head, x, 1);
+        w.Set(tail, x, 1);
+        w.Set(tail, y, 9);
+        var updated = query.Refresh();
+        Check(query.LastRefresh == new RefreshStats(2, 0, 1, false));
+        Check(!ReferenceEquals(updated.GetBlock(0), skipped.GetBlock(0)));
+        Check(updated.TryGet(tail, y, out int n) && n == 9);
+        Check(reused.TryGet(tail, y, out n) && n == 2 && first.GetBlock(2).Read(y)[2] == 2);
+        Check(sum.Sum(updated) == 269 && sum.LastRecomputedBlocks == 2);
+        Check(sum.Sum(first) == 262 && sum.LastRecomputedBlocks == 2);
+
+        w.Destroy(head);
+        var replacement = w.Create(head.Id);
+        w.Set(replacement, x, 1);
+        w.Set(replacement, y, 2);
+        var rebuilt = query.Refresh();
+        Check(!rebuilt.TryGet(head, x, out _) && rebuilt.TryGet(replacement, x, out n) && n == 1);
+        Check(updated.TryGet(head, x, out _) && !updated.TryGet(replacement, x, out _));
+    }
+
+    private static void PageReuseFallbacks()
+    {
+        var w = World.CreateDense(128, 64);
+        var x = w.ImportDense<int>("分页", new int[w.Capacity], 64);
+        var dense = w.ImportDense<int>("连续", new int[w.Capacity]);
+        var options = new QueryOptions { ShareSourcePages = true, ReuseUnchangedPages = true };
+        foreach (var setting in new[] { new QueryOptions { ShareSourcePages = true },
+                     options with { ShareColumns = false }, options with { ShareSourcePages = false },
+                     options with { Refresh = RefreshMode.Full } })
+        {
+            var query = w.Select(x).Build(setting);
+            var first = query.Refresh();
+            w.Set(w.GetEntity(0), x, 0);
+            Check(!ReferenceEquals(query.Refresh().GetBlock(0), first.GetBlock(0)));
+            Check(query.LastRefresh.FullRebuild == (setting.Refresh == RefreshMode.Full));
+        }
+        var mixed = w.Select(x, dense).Build(options);
+        mixed.Refresh();
+        w.Set(w.GetEntity(0), x, 0);
+        w.Set(w.GetEntity(64), dense, 0);
+        mixed.Refresh();
+        Check(mixed.LastRefresh == new RefreshStats(2, 1, 0, false));
+    }
+
     private static void SharedLayoutHistory()
     {
         var w = World.CreateDense(128, 64);
@@ -231,7 +310,7 @@ internal static class DenseImportTests
         var query = w.Select(x, y).Build(new()
         {
             Refresh = RefreshMode.Incremental, ReusePreviousLayout = true,
-            ShareSourcePages = true, ShareGenerationVectors = true
+            ShareSourcePages = true, ShareGenerationVectors = true, ReuseUnchangedPages = true
         });
         var target = w.GetEntity(31);
         var original = query.Refresh();
@@ -243,6 +322,8 @@ internal static class DenseImportTests
         Check(query.LastRefresh.ColumnsCopied == 0);
         Check(restored.GetBlock(0).Read(y).Overlaps(original.GetBlock(0).Read(y)));
         Check(restored.TryGet(target, x, out int n) && n == 11);
+        w.Set(target, x, 11);
+        Check(ReferenceEquals(query.Refresh().GetBlock(0), restored.GetBlock(0)));
 
         // 再次出现缺口时不能直接共享整页，未改列的同一数组只能来自留存的缺口布局。
         Check(w.TryRemoveCurrent(target.Id, x));
@@ -312,31 +393,48 @@ internal static class DenseImportTests
     {
         var w = World.CreateDense(128, 64);
         var values = w.InitializeDense<int>("轮次", (_, span) => span.Fill(-1), 64);
-        var query = w.Select(values).Build(new() { ShareSourcePages = true, ShareGenerationVectors = true });
+        var query = w.Select(values).Build(new()
+        {
+            ShareSourcePages = true, ShareGenerationVectors = true, ReuseUnchangedPages = true
+        });
         var held = query.Refresh();
         using var barrier = new Barrier(2);
         void Sync() => Check(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
         var reader = Task.Run(() =>
         {
+            bool intact = true;
             for (int round = 0; round < 64; round++)
             {
                 var previous = query.Capture();
                 Sync();
                 for (int i = 0; i < 2; i++)
                 {
-                    foreach (int value in previous.GetBlock(i).Read(values)) Check(value == round - 1);
-                    foreach (int value in held.GetBlock(i).Read(values)) Check(value == -1);
+                    foreach (int value in previous.GetBlock(i).Read(values)) intact &= value == round - 1;
+                    foreach (int value in held.GetBlock(i).Read(values)) intact &= value == -1;
                 }
                 Sync();
+                var latest = query.Capture();
+                for (int i = 0; i < 2; i++)
+                    foreach (int value in latest.GetBlock(i).Read(values)) intact &= value == round;
             }
+            return intact;
         });
+        bool allReused = true;
         for (int round = 0; round < 64; round++)
         {
             Sync();
+            var previous = query.Capture();
+            for (int id = 0; id < w.Capacity; id++) w.Set(w.GetEntity(id), values, round - 1);
+            var reused = query.Refresh();
+            allReused &= reused.Version == w.Version && reused.Version > previous.Version &&
+                ReferenceEquals(query.Capture(), reused) && query.LastRefresh == new RefreshStats(0, 0, 2, false);
+            for (int i = 0; i < 2; i++)
+                allReused &= ReferenceEquals(previous.GetBlock(i), reused.GetBlock(i));
             for (int id = 0; id < w.Capacity; id++) w.Set(w.GetEntity(id), values, round);
             query.Refresh();
             Sync();
         }
-        reader.GetAwaiter().GetResult();
+        Check(reader.GetAwaiter().GetResult());
+        Check(allReused);
     }
 }

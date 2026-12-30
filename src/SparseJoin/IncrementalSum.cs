@@ -28,7 +28,7 @@ public sealed class IncrementalSum
 
     /// <summary>
     /// 仅重算同一逻辑位置上引用变化的块，按块号顺序以 64 位回绕求和。
-    /// 可跳过版本或回看旧快照。相同快照直接复用结果。
+    /// 可跳过版本或回看旧快照。相同快照或沿用同一块目录的快照直接复用结果。
     /// 不传执行器时串行执行，传入时将变化块及正数 minRowsPerWorker 交给执行器调度。
     /// 执行器由调用者持有。计算失败时保留上次成功结果。
     /// </summary>
@@ -39,8 +39,9 @@ public sealed class IncrementalSum
         {
             ArgumentNullException.ThrowIfNull(snapshot);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minRowsPerWorker);
-            if (ReferenceEquals(previous, snapshot))
+            if (ReferenceEquals(previous, snapshot) || snapshot.SharesBlocksWith(previous))
             {
+                previous = snapshot;
                 LastRecomputedBlocks = 0;
                 return total;
             }

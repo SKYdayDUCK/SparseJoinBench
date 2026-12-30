@@ -117,6 +117,13 @@ def validate(engine, mode, lines, expected):
     elif engine in ("nocow", "smallpage"):
         copies = [0] * 8
         expected_columns = (1, 32, 96, 32, 96, 32, 3, 32)
+    elif engine == "densex":
+        copies[0] = copies[1] = 0
+        expected_columns = (1, 32, 96, 0, 96, 0, 1, 32)
+    elif engine == "densez":
+        copies[5] = 0
+        # 步骤 3 的 Z 与历史满块逐字节相同，步骤 5 则改变了值。
+        expected_columns = (0, 0, 96, 0, 96, 32, 1, 0)
     for row, (cycle, step, state) in zip(lines, expected):
         if len(row) != len(FIELDS) or row[:3] != [mode, str(cycle), str(step)]:
             raise ValueError(f"{engine}/{cycle}/{step} 输出顺序或字段错误：{row}")
@@ -126,8 +133,11 @@ def validate(engine, mode, lines, expected):
             raise ValueError(f"{engine}/{cycle}/{step} 页克隆数预期 {copies[step]}，实际 {pages}")
         if columns != expected_columns[step]:
             raise ValueError(f"{engine}/{cycle}/{step} columns_copied 预期 {expected_columns[step]}，实际 {columns}")
+        expected_built = 1 if step in (0, 6) else 32
+        if engine == "reuse" and step == 7:
+            expected_built = 0
         if (min(write, refresh, wbytes, rbytes) < 0 or delta != 0 or values[9:] != state
-                or built != (1 if step in (0, 6) else 32) or shared + built != N // 256):
+                or built != expected_built or shared + built != N // 256):
             raise ValueError(f"{engine}/{cycle}/{step} 计时、计数或状态错误：{row}，参考 {state}")
         yield [mode, cycle, step, *values], (write, refresh, write + refresh, *values[2:9])
 
@@ -136,7 +146,7 @@ def compute(config, execute):
     expected = reference()
     raw = [[*KEYS, *FIELDS]]
     processes = [[*KEYS, "wall_ms", "cpu_ms", "peak_bytes"]]
-    groups = {(engine, stage, step): [] for engine in ENGINES
+    groups = {(engine, stage, step): [] for engine in config["groups"]
               for stage in ("first", "steady") for step in range(8)}
     for run, sequence in enumerate(config["order"], 1):
         for order, engine in enumerate(sequence, 1):
@@ -163,6 +173,12 @@ def compute(config, execute):
     return {"raw.csv": raw, "processes.csv": processes, "summary.csv": summary}
 
 
+def execute_mode(key, exe, mode):
+    print(*key, flush=True)
+    output, wall, cpu, peak = process_metrics.run([exe, mode], None)
+    return list(csv.reader(output.splitlines(), strict=True)), wall, cpu, peak
+
+
 def measure(release, out):
     filename = "PageCost.exe" if sys.platform == "win32" else "PageCost"
     files = {name: (release / name / filename).resolve() for name in BUILDS}
@@ -171,9 +187,7 @@ def measure(release, out):
         return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in files.items()}
 
     def execute(key, group):
-        print(*key, flush=True)
-        output, wall, cpu, peak = process_metrics.run([files[group["entry"]], group["mode"]], None)
-        return list(csv.reader(output.splitlines(), strict=True)), wall, cpu, peak
+        return execute_mode(key, files[group["entry"]], group["mode"])
 
     manifest = (release / "builds.json").read_bytes()
     config = protocol(hashes(), manifest)
@@ -185,6 +199,10 @@ def measure(release, out):
     if hashes() != config["sha256"] or (release / "builds.json").read_bytes() != manifest:
         raise ValueError("采集前后入口哈希或构建清单变化")
     (out / "builds.json").write_bytes(manifest)
+    write_tables(out, config, tables)
+
+
+def write_tables(out, config, tables):
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     for name, rows in tables.items():
         with (out / name).open("x", encoding="utf-8", newline="") as file:
@@ -194,14 +212,19 @@ def measure(release, out):
 def verify(folder):
     recorded = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
     config = protocol(recorded["sha256"], (folder / "builds.json").read_bytes())
+    verify_tables(folder, recorded, config)
+
+
+def verify_tables(folder, recorded, config):
     if json.dumps(config, sort_keys=True) != json.dumps(recorded, sort_keys=True):
         raise ValueError("配置、参数或轮序错误")
     tables = {}
     for name in ("raw.csv", "processes.csv", "summary.csv"):
         with (folder / name).open(encoding="utf-8-sig", newline="") as file:
             tables[name] = list(csv.reader(file, strict=True))
-    if len(tables["raw.csv"]) != 4097 or len(tables["processes.csv"]) != 129:
-        raise ValueError("预期 128 个进程、4096 条原始记录")
+    count = config["runs"] * len(config["groups"])
+    if len(tables["raw.csv"]) != count * 32 + 1 or len(tables["processes.csv"]) != count + 1:
+        raise ValueError(f"预期 {count} 个进程、{count * 32} 条原始记录")
     raw = iter(tables["raw.csv"][1:])
     processes = iter(tables["processes.csv"][1:])
 
@@ -212,7 +235,7 @@ def verify(folder):
     for name, rows in compute(config, replay).items():
         if tables[name] != [list(map(str, row)) for row in rows]:
             raise ValueError(f"{name} 表头、顺序或数值与离线重算不符")
-    print("核验通过：128 个进程，4096 条原始记录，128 条汇总")
+    print(f"核验通过：{count} 个进程，{count * 32} 条原始记录，{len(tables['summary.csv']) - 1} 条汇总")
 
 
 def main():

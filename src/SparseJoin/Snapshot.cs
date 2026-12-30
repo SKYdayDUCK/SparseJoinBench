@@ -202,6 +202,12 @@ public sealed partial class Snapshot
 
     internal Block[] CloneBlocks() => (Block[])blocks.Clone();
 
+    internal Snapshot ReuseBlocks(long version, int[] changed) =>
+        new(version, blockSize, projection, blocks, Count, IndexBytes, Version, changed);
+
+    internal bool SharesBlocksWith(Snapshot? other) =>
+        other != null && ReferenceEquals(blocks, other.blocks);
+
     // 每个查询独占一个投影对象。仅增量发布记录前驱版本，不持有前驱快照。
     internal ReadOnlySpan<int> ChangesSince(Snapshot? previous) =>
         previous != null && ReferenceEquals(projection, previous.projection) &&

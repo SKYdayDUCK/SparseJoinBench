@@ -57,3 +57,33 @@ noequal、neither 在步骤 3、7 还各克隆 32 页。nocow、smallpage 全程
 - `summary.csv` 共 128 行。每组每步分别报告首循环 first 和后三个循环 steady。先在进程内对后三次取中位数，再对 16 个进程取中位数。total_us 先将同一步写入与刷新纳秒数相加，汇总后换算为微秒，不计求和。零计时保留，不计算比值。
 
 `--verify` 拒绝重复的 JSON 键，复核构建清单与配置的绑定、分组关系、表头、轮序、原始记录与汇总。离线核验不读取当前源码或发布产物，只能证明记录内部一致，无法独立证明源码来源、实际编译内容或运行环境。
+
+## 复用整份块目录和改变单列存储方式
+
+[reuse.py](reuse.py) 在同一个 Native AOT 入口上运行下面四种配置。实体、八步轨迹、预读、单进程循环次数、计时边界和旧快照检查与上文一致。
+
+| 组别 | X 页宽 | Y 页宽 | Z 页宽 | ReuseUnchangedPages |
+| --- | ---: | ---: | ---: | --- |
+| standard | 256 | 256 | 256 | 关闭 |
+| reuse | 256 | 256 | 256 | 开启 |
+| densex | 0 | 256 | 256 | 关闭 |
+| densez | 256 | 256 | 0 | 关闭 |
+
+页宽 0 表示连续的整列数组。四组均启用 `ShareSourcePages`，只有满足整页条件的列能用它。从 0 编号，第一轮顺序为 `0,1,3,2`，每轮将各编号加一对 4 取余，四轮一组共重复四次。64 个进程串行执行，产生 2,048 条原始记录和 64 条分步汇总。可直接使用本文开头构建的 standard 入口。
+
+~~~powershell
+python -B experiments/PageCost/reuse.py --exe .bench/pagecost-release/standard/PageCost.exe --out .bench/page-reuse
+python -B experiments/PageCost/reuse.py --verify .bench/page-reuse
+~~~
+
+在 Linux 上可单独编译，按处理器架构调整 RID。
+
+~~~bash
+dotnet publish experiments/PageCost/PageCost.csproj -c Release -f net8.0 -r linux-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native -o .bench/reuse-release
+python3 -B experiments/PageCost/reuse.py --exe .bench/reuse-release/PageCost --out .bench/page-reuse
+python3 -B experiments/PageCost/reuse.py --verify .bench/page-reuse
+~~~
+
+步骤 7 的原样写回中，`reuse` 应当沿用 4,096 个块，其余三组均重建 32 个块。步骤 1 分散改值时，`densex` 写者不分离 X 页，刷新时需复制 32 个块的 X。步骤 3 将 Z 恢复为原值时，`densez` 可以与保留的满块布局进行字节比较并沿用原列。步骤 5 改为新值后则需复制 32 个块的 Z。两种连续列配置在步骤 6 各复制一个块内列。
+
+采集器比较运行前后的入口 SHA-256。离线复核从配置重建轮序并逐步检查两份快照的校验和、代次及页和列计数，再重算汇总。只凭记录无法独立验证程序的来源。
