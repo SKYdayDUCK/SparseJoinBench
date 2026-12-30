@@ -62,7 +62,7 @@ python3 -B experiments/Mutation/dense_report.py --root "$ROOT" --verify "$ROOT/r
 
 ## 十方复测
 
-按 [field.md](field.md#采集与离线复核) 准备十个外部入口并定义 Bash 数组 `external`，可分别复测 range 与 overlap。两档 Update8、Update16 同时应用选定配置，外部程序的参数保持不变，不输出 Trace 行。省略 `--profile` 沿用原有协议。
+按 [field.md](field.md#采集与离线复核) 准备十个外部入口并定义 Bash 数组 `external`，可分别复测 range、overlap 与 densex。两档 Update8、Update16 同时应用选定配置，外部程序的参数保持不变，不输出 Trace 行。省略 `--profile` 沿用原有协议。
 
 ```bash
 python3 -B experiments/Mutation/field.py "${external[@]}" --dll experiments/Mutation/bin/Release/net8.0/Mutation.dll --profile range --out .bench/field-range
@@ -72,3 +72,30 @@ python3 -B experiments/Mutation/field.py --verify .bench/field-overlap
 ```
 
 要单独比较两种配置的影响，须保持发布方式、二进制与其他条件一致。
+
+### 只让 X 连续存储
+
+`densex` 只用于单独的十方实验，不加入原来的十二组消融。它沿用 `overlap` 的线程准备、查找与移除方式。唯一的布局差异是 X 通过 `InitializeDense` 按连续数组存储。X 经常被改值，Y 基本不变，Z 在相同编号上反复移除后又恢复初值。预先选择这个配置，可以观察写者不再分离 X 源页时，快照构建和内存成本会怎样变化。
+
+先用同一入口检查配置。下列命令在 Linux 上执行，Windows 可加 `.exe` 后缀，直接传入 8 和 16。
+
+~~~bash
+for p in 8 16; do
+  .bench/field-native/Mutation full 256 update reuse "$p" timed cold overlap trace
+  .bench/field-native/Mutation full 256 update reuse "$p" timed cold densex trace
+done
+~~~
+
+两档在首次写入前分别应已启动 7 或 15 个工作线程。初次刷新时，`overlap` 的三列都可共享完整源页，复制列数为 0。`densex` 需要为每个块单独复制 X，复制列数为 4,096。每次调用均应输出一条 Trace 和 48 条计时数据。逐行比较步号、读取次数、命中和校验和。上述功能检查不进入正式统计。
+
+在 [field.md](field.md#采集与离线复核) 已定义的 Bash 数组上另起一批。十个项目全部重新运行，禁止从旧批借用任何一项计时。
+
+~~~bash
+D=.bench/field-densex
+python3 -B experiments/Mutation/field.py "${external[@]}" --native --dll .bench/field-native/Mutation --profile densex --runs 12 --out "$D"
+python3 -B experiments/Mutation/field.py --verify "$D"
+python3 -B experiments/Mutation/field_pairs.py --root "$D" --out "$D/pairs.csv"
+python3 -B experiments/Mutation/field_pairs.py --root "$D" --verify "$D/pairs.csv"
+~~~
+
+两档都固定使用相同的 X、Y、Z 存储方式。比较写入时单列一次改动的 32 个实体，比较端到端时间时纳入刷新和到相应端点的全部遍历。若要只改变一列并量化差异，使用[分页实验的四组同程序对照](../PageCost/README.md#复用整份块目录和改变单列存储方式)。

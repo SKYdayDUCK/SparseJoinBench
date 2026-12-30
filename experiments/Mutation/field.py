@@ -24,7 +24,7 @@ from verify_current import unique_dict
 STANDALONE = ("Bevy", "EnTT", "Flecs", "Specs", "EntityX", "Ark", "Goke")
 MANAGED = ("Entitas", "Frent")
 EXTERNAL = (*STANDALONE, *MANAGED, "Ritmo")
-PROFILES = ("range", "overlap")
+PROFILES = ("range", "overlap", "densex")
 TABLES = ("raw.csv", "processes.csv", "summary.csv", "stages.csv", "compare.csv", "all-configs.csv")
 
 
