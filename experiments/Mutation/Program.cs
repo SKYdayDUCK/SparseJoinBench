@@ -8,11 +8,12 @@ bool cold = args.Length >= 7;
 bool extended = args.Length >= 6;
 string? profile = args.Length >= 8 ? args[7] : null;
 bool trace = args.Length == 9;
+bool kernel = trace && args[8] == "kernel" && profile is "setcurrent" or "runids";
 bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
     ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
      (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
 if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
-    (trace && args[8] != "trace" && !scheduling) ||
+    (trace && args[8] != "trace" && !scheduling && !kernel) ||
     (profile != null && (args[1] != "256" || (!scheduling && (args[4] is not ("8" or "16") || args[5] != "timed")) ||
         profile is not ("entries" or "span" or "direct" or "paged" or "share" or "vectors" or
             "remove" or "range" or "overlap" or "densex" or "genpages" or "setcurrent" or "rangeids" or
@@ -25,7 +26,7 @@ if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
         workerCount is < 1 or > 256 || (!scheduling && args[5] is not ("timed" or "park" or "adaptive")))) ||
     (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update] 或 Mutation full 256 update reuse <8|16> timed cold <profile> [trace] 或 Mutation full 256 update reuse <4|6|8|16 timed 或 16 park|adaptive|short|split> cold genpages schedule");
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update] 或 Mutation full 256 update reuse <8|16> timed cold <profile> [trace|kernel 仅限 setcurrent、runids] 或 Mutation full 256 update reuse <4|6|8|16 timed 或 16 park|adaptive|short|split> cold genpages schedule");
 bool live = args.Length >= 3 && args[2] == "live";
 bool update = extended && args[2] == "update";
 string wait = extended ? args[5] : "timed";
@@ -177,7 +178,10 @@ for (int step = 0; step < 16; step++)
 static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Frequency);
 if (scheduling) profile = $"genpages-{workerCount}-{wait}";
 if (trace)
-    Console.WriteLine($"Trace,{profile},{workerCount},{Environment.ProcessorCount},{Ns(imported - importing)},{Ns(built - imported)},{Ns(ready - origin)},{Ns(first - origin)},{allocated},{copied},{started}");
+{
+    string tag = kernel ? (System.Runtime.Intrinsics.X86.Avx512F.IsSupported ? "Trace512" : "TraceFallback") : "Trace";
+    Console.WriteLine($"{tag},{profile},{workerCount},{Environment.ProcessorCount},{Ns(imported - importing)},{Ns(built - imported)},{Ns(ready - origin)},{Ns(first - origin)},{allocated},{copied},{started}");
+}
 for (int step = 0; step < 16; step++)
 for (int batch = 0; batch < batches.Length; batch++)
 {

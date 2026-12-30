@@ -20,9 +20,10 @@ import process_metrics
 from verify_current import unique_dict
 
 
-def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=False, prior=False):
-    verify.check_hashes(hashes, {"Mutation": None, "PriorMutation": None} if prior else {"Mutation": None})
-    if prior and hashes["Mutation"] == hashes["PriorMutation"]:
+def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=False, prior=False, kernel_base=False):
+    dual = prior or kernel_base
+    verify.check_hashes(hashes, {"Mutation": None, "PriorMutation": None} if dual else {"Mutation": None})
+    if dual and hashes["Mutation"] == hashes["PriorMutation"]:
         raise ValueError("新旧入口的 SHA256 必须不同")
     if scheduling:
         settings = [(n, "timed") for n in (4, 6, 8, 16)]
@@ -31,7 +32,10 @@ def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=Fals
                                             "cold", "genpages", "schedule"] for n, wait in settings}
         first, repeats = (0, 1, 7, 2, 6, 3, 5, 4), 2
     else:
-        if contiguous or prior:
+        if kernel_base:
+            profiles = ("prior", "priorrun", "setcurrent", "runids")
+            first, repeats = (0, 1, 7, 2, 6, 3, 5, 4), 3
+        elif contiguous or prior:
             profiles = ("prior", "setcurrent", "runids") if prior else ("setcurrent", "rangeids", "runids")
             first, repeats = (0, 1, 5, 2, 4, 3), 4
         else:
@@ -40,8 +44,9 @@ def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=Fals
             else:
                 profiles = ("genpages", "setcurrent") if restore else ("densex", "genpages")
             first, repeats = (0, 1, 3, 2), 6 if restore or ids else 3
-        groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold",
-                                    "setcurrent" if profile == "prior" else profile, "trace"]
+        aliases = {"prior": "setcurrent", "priorrun": "runids"}
+        marker = "kernel" if kernel_base else "trace"
+        groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold", aliases.get(profile, profile), marker]
                   for n in (8, 16) for profile in profiles}
     engines = list(groups)
     count = len(engines)
@@ -57,8 +62,8 @@ def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=Fals
         config["ids"] = True
     elif contiguous:
         config["contiguous"] = True
-    elif prior:
-        config["prior"] = True
+    elif dual:
+        config["kernel_base" if kernel_base else "prior"] = True
         for name, args in groups.items():
             entry = "PriorMutation" if name.startswith("prior") else "Mutation"
             groups[name] = {"entry": entry, "args": args, "sha256": hashes[entry]}
@@ -104,11 +109,12 @@ def compare(out, engines):
 
 
 def report(out, config, execute):
+    kernel = config.get("kernel_base", False)
     positions = iter((r, p) for r, row in enumerate(config["order"], 1)
                      for p in range(1, len(row) + 1))
     with (out / "trace.csv").open("x", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow([*dense.TRACE[:3], "profile", *dense.TRACE[3:]])
+        writer.writerow([*dense.TRACE[:3], "profile", *dense.TRACE[3:], *(["trace_tag"] if kernel else [])])
 
         def traced(engine):
             output, wall, cpu, peak = execute(engine)
@@ -116,17 +122,20 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             args = config["groups"][engine]
-            if config.get("prior"):
+            if config.get("prior") or kernel:
                 args = args["args"]
             expected = engine if config.get("scheduling") else args[-2]
-            if (tag != "Trace" or profile != expected or n != int(args[4]) or len(lines) != 48
+            expected_tag = "Trace512" if kernel else "Trace"
+            if tag != expected_tag:
+                raise ValueError(f"{engine} 要求 {expected_tag}，实际为 {tag}")
+            if (profile != expected or n != int(args[4]) or len(lines) != 48
                     or min(cpus, load, build, allocated) <= 0 or copied != 4096 or started != n - 1):
                 raise ValueError(f"{engine} 启动计数或批次数量错误：{header}")
             first_batch = sum(map(int, lines[0].split(",")[3:6]))
             if ready + 2 < load + build or first + 3 < ready + first_batch or first > wall * 1e6:
                 raise ValueError(f"{engine} 启动计时边界错误：{header}")
             writer.writerow([*next(positions), engine, profile, n, cpus, load, build, ready, first,
-                             allocated, copied, started])
+                             allocated, copied, started, *([tag] if kernel else [])])
             return "\n".join(lines), wall, cpu, peak
 
         layout.collect(out, config["engines"], config["order"], (), traced)
@@ -136,7 +145,8 @@ def report(out, config, execute):
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
     config = protocol(data["sha256"], data.get("scheduling", False), data.get("restore", False),
-                      data.get("ids", False), data.get("contiguous", False), data.get("prior", False))
+                      data.get("ids", False), data.get("contiguous", False), data.get("prior", False),
+                      data.get("kernel_base", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
@@ -146,7 +156,9 @@ def replay(folder):
     samples, timings, headers = iter(raw[1:]), iter(processes[1:]), iter(traces[1:])
 
     def execute(_):
-        header = ",".join(["Trace", *next(headers)[3:]])
+        fields = next(headers)[3:]
+        tag = fields.pop() if config.get("kernel_base") else "Trace"
+        header = ",".join([tag, *fields])
         rows = [",".join(["Full", *next(samples)[3:]]) for _ in range(48)]
         wall, cpu, peak = next(timings)[3:]
         return "\n".join([header, *rows]), float(wall), float(cpu), int(peak)
@@ -169,6 +181,7 @@ def main():
     mode.add_argument("--ids", action="store_true", help="对照 setcurrent 与 rangeids 的整块 ID 表示")
     mode.add_argument("--contiguous", action="store_true", help="对照 setcurrent、rangeids 与 runids 的 ID 表示")
     mode.add_argument("--prior-exe", type=Path, help="用旧程序的 setcurrent 对照新程序的 setcurrent 和 runids")
+    mode.add_argument("--kernel-base", type=Path, help="在新旧程序上分别对照 setcurrent 与 runids")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -182,16 +195,18 @@ def main():
     if not args.out or args.out.exists() or args.out.is_symlink():
         parser.error("--out 需要新目录")
     files = {"Mutation": args.exe.resolve()}
-    if args.prior_exe:
-        if args.prior_exe.name not in ("Mutation", "Mutation.exe"):
-            parser.error("--prior-exe 需要 Native AOT 的 Mutation 或 Mutation.exe")
-        files["PriorMutation"] = args.prior_exe.resolve()
+    baseline = args.prior_exe or args.kernel_base
+    if baseline:
+        if baseline.name not in ("Mutation", "Mutation.exe"):
+            option = "--prior-exe" if args.prior_exe else "--kernel-base"
+            parser.error(f"{option} 需要 Native AOT 的 Mutation 或 Mutation.exe")
+        files["PriorMutation"] = baseline.resolve()
     config = protocol(layout.hashes(files), args.scheduling, args.restore, args.ids, args.contiguous,
-                      args.prior_exe is not None)
+                      args.prior_exe is not None, args.kernel_base is not None)
 
     def execute(name):
         group = config["groups"][name]
-        if args.prior_exe:
+        if baseline:
             return process_metrics.run([files[group["entry"]], *group["args"]], None)
         return process_metrics.run([files["Mutation"], *group], None)
 
