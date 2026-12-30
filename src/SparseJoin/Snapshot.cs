@@ -94,8 +94,8 @@ internal sealed class RowIndex
             if (!words.SequenceEqual(bitmap)) return false;
             int split = FirstRunLength(Ids);
             if (split >= 0)
-                return generations.Slice(Ids[0], split).SequenceEqual(Generations.AsSpan(0, split)) &&
-                    (split == count || generations.Slice(Ids[split], count - split).SequenceEqual(Generations.AsSpan(split)));
+                return generations.Slice(Ids[0] - start, split).SequenceEqual(Generations.AsSpan(0, split)) &&
+                    (split == count || generations.Slice(Ids[split] - start, count - split).SequenceEqual(Generations.AsSpan(split)));
         }
         // 行数相等时，逐个确认旧 ID 仍然命中即可排除新增或缺失的行。
         for (int i = 0; i < count; i++)
@@ -103,7 +103,7 @@ internal sealed class RowIndex
             int id = Ids[i];
             int local = id - start;
             if (bitmap.Length == 0 && (words[local >> 6] & (1UL << (local & 63))) == 0) return false;
-            if (generations[id] != Generations[i]) return false;
+            if (generations[local] != Generations[i]) return false;
         }
         return true;
     }

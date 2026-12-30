@@ -12,7 +12,7 @@ if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
     (trace && args[8] != "trace") ||
     (profile != null && (args[1] != "256" || args[4] is not ("8" or "16") || args[5] != "timed" ||
         profile is not ("entries" or "span" or "direct" or "paged" or "share" or "vectors" or
-            "remove" or "range" or "overlap" or "densex" or "nocow" or "novector" or "directremove"))) ||
+            "remove" or "range" or "overlap" or "densex" or "genpages" or "nocow" or "novector" or "directremove"))) ||
     (cold && (args[2] != "update" || args[6] != "cold")) ||
     (args.Length >= 3 && args[2] != "live" && !(extended && args[2] == "update")) ||
     (args.Length >= 4 && args[3] != "reuse") ||
@@ -33,7 +33,7 @@ var waitMode = (extended ? args[5] : "timed") switch
 string engine = args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
-bool overlap = profile is "overlap" or "densex";
+bool overlap = profile is "overlap" or "densex" or "genpages";
 bool range = overlap || profile is "range" or "nocow" or "novector";
 bool removeCurrent = range || profile is "remove" or "directremove";
 long allocatedBefore = trace ? GC.GetAllocatedBytesForCurrentThread() : 0;
@@ -48,7 +48,9 @@ long importing = GetTimestamp();
 long imported, built;
 try
 {
-    world = World.CreateDense(size, blockSize);
+    world = profile == "genpages"
+        ? World.CreateDense(size, blockSize, pageGenerations: true)
+        : World.CreateDense(size, blockSize);
     (x, y, z) = Import(world, profile);
     imported = GetTimestamp();
     var selection = world.Select(x, y, z);
@@ -178,7 +180,7 @@ static (Column<int>, Column<int>, Column<int>) Import(World world, string? profi
         return world.InitializeDense<int>(name, (int firstId, Span<int> destination) =>
         {
             for (int i = 0; i < destination.Length; i++) destination[i] = (firstId + i) % divisor + 1;
-        }, profile == "densex" && name == "X" ? 0 : pageSize);
+        }, (profile is "densex" or "genpages") && name == "X" ? 0 : pageSize);
     }
     return (Load("X", 251), Load("Y", 241), Load("Z", 239));
 }

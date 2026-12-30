@@ -32,7 +32,9 @@ public readonly struct Entity : IEquatable<Entity>
 public sealed class World
 {
     private readonly List<Column> columns = [];
+    // 连续模式保存全部代数，分页模式只保存未重建块共用的第一代模板。
     private readonly uint[] generations;
+    private readonly uint[]?[]? generationPages;
     private readonly ulong[] alive;
     internal const int LogCapacity = 256;
     private readonly int[] changes;
@@ -42,12 +44,11 @@ public sealed class World
     private int runBlock = -1;
     private int liveCount;
     internal object Identity { get; } = new();
-    internal ReadOnlySpan<uint> Generations => generations;
     internal int BlockCount { get; }
     internal bool PersistentBitmaps { get; }
 
     /// <summary>编号上界，不含该值。</summary>
-    public int Capacity => generations.Length;
+    public int Capacity { get; }
     /// <summary>每块覆盖的实体编号数。</summary>
     public int BlockSize { get; }
     /// <summary>创建、销毁、写入及成功移除成员时递增的数据版本。</summary>
@@ -55,24 +56,36 @@ public sealed class World
 
     /// <summary>容量必须为正，块大小为 64 的正整数倍。关闭常驻位图时按需从布尔成员表生成位图。</summary>
     public World(int capacity, int blockSize = 1024, bool persistentBitmaps = true)
+        : this(capacity, blockSize, persistentBitmaps, false) { }
+
+    private World(int capacity, int blockSize, bool persistentBitmaps, bool pageGenerations)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         if (blockSize < 64 || blockSize % 64 != 0)
             throw new ArgumentOutOfRangeException(nameof(blockSize));
+        Capacity = capacity;
         BlockSize = blockSize;
         blockShift = BitOperations.IsPow2(blockSize) ? BitOperations.TrailingZeroCount((uint)blockSize) : -1;
         BlockCount = (capacity - 1) / blockSize + 1;
         PersistentBitmaps = persistentBitmaps;
-        generations = new uint[capacity];
+        generations = new uint[pageGenerations ? Math.Min(blockSize, capacity) : capacity];
+        if (pageGenerations) generationPages = new uint[BlockCount][];
         alive = new ulong[(capacity - 1) / 64 + 1];
         // 小世界直接扫描块版本，不为每个世界额外保留变更日志。
         changes = BlockCount >= 32 ? new int[LogCapacity] : [];
     }
 
     /// <summary>创建常驻位图世界，所有编号均已创建第一代实体，初始版本等于容量。</summary>
-    public static World CreateDense(int capacity, int blockSize = 1024)
+    public static World CreateDense(int capacity, int blockSize = 1024) =>
+        CreateDense(capacity, blockSize, false);
+
+    /// <summary>
+    /// 创建所有编号均为第一代存活实体的常驻位图世界，初始版本等于容量。
+    /// pageGenerations 为 true 时，仅在块内首次重建实体时分配该块的独立代数页。
+    /// </summary>
+    public static World CreateDense(int capacity, int blockSize, bool pageGenerations)
     {
-        var world = new World(capacity, blockSize);
+        var world = new World(capacity, blockSize, true, pageGenerations);
         Array.Fill(world.generations, 1u);
         Array.Fill(world.alive, ulong.MaxValue);
         int tail = capacity & 63;
@@ -88,7 +101,22 @@ public sealed class World
     {
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
         if (!IsOccupied(id)) throw new InvalidOperationException("该编号没有存活的实体。");
-        return new Entity(Identity, id, generations[id]);
+        return new Entity(Identity, id, GenerationAt(id));
+    }
+
+    private uint GenerationAt(int id)
+    {
+        if (generationPages == null) return generations[id];
+        int block = BlockOf(id);
+        return (generationPages[block] ?? generations)[id - block * BlockSize];
+    }
+
+    internal ReadOnlySpan<uint> BlockGenerations(int block)
+    {
+        int start = block * BlockSize;
+        int length = Math.Min(BlockSize, Capacity - start);
+        return generationPages == null ? generations.AsSpan(start, length)
+            : (generationPages[block] ?? generations).AsSpan(0, length);
     }
 
     /// <summary>注册一个独立的列句柄，同一类型可注册多次。</summary>
@@ -205,9 +233,17 @@ public sealed class World
     {
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
         if (IsOccupied(id)) throw new InvalidOperationException("该编号已被占用。");
-        uint generation = checked(generations[id] + 1);
         long version = checked(Version + 1);
-        generations[id] = generation;
+        var page = generations;
+        int offset = id;
+        if (generationPages != null)
+        {
+            int block = BlockOf(id);
+            page = generationPages[block] ??= BlockGenerations(block).ToArray();
+            offset -= block * BlockSize;
+        }
+        uint generation = checked(page[offset] + 1);
+        page[offset] = generation;
         alive[id >> 6] |= 1UL << (id & 63);
         liveCount++;
         Publish(version, id);
@@ -217,7 +253,7 @@ public sealed class World
     private bool IsOccupied(int id) => (alive[id >> 6] & (1UL << (id & 63))) != 0;
 
     private bool IsCurrent(Entity entity) =>
-        IsOccupied(entity.Id) && generations[entity.Id] == entity.Generation;
+        IsOccupied(entity.Id) && GenerationAt(entity.Id) == entity.Generation;
 
     /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
     public bool IsAlive(Entity entity) => entity.Identity == Identity && IsCurrent(entity);

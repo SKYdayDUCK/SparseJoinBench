@@ -6,6 +6,7 @@ ScalarChecksum();
 BulkImport(true);
 BulkImport(false);
 DenseImportTests.Run();
+PagedGenerationTests.Run();
 CacheAndRefresh();
 Differential(true);
 Differential(false);

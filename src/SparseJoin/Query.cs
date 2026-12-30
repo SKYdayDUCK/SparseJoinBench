@@ -261,11 +261,12 @@ public sealed class Query
         mask.Fill(block, words);
         int count = 0;
         foreach (ulong word in words) count += BitOperations.PopCount(word);
-        if (saved != null && saved.Matches(words, count, world.Generations)) return saved;
+        var source = world.BlockGenerations(block);
+        if (saved != null && saved.Matches(words, count, source)) return saved;
         var ids = count == 0 ? Array.Empty<int>() : new int[count];
         uint[] generations;
         int start = block * world.BlockSize;
-        int length = Math.Min(world.BlockSize, world.Capacity - start);
+        int length = source.Length;
         if (count >= length - 1 && count > 0)
         {
             // 满块或只缺一个实体时，代际可以沿缺口两侧直接复制。尾块的填充位不计入长度。
@@ -278,17 +279,17 @@ public sealed class Query
             }
             for (int i = 0; i < gap; i++) ids[i] = start + i;
             bool full = options.ShareGenerationVectors && count == world.BlockSize;
-            if (full && fullGenerations != null && world.Generations.Slice(start, count).SequenceEqual(fullGenerations))
+            if (full && fullGenerations != null && source.SequenceEqual(fullGenerations))
                 generations = fullGenerations;
             else
             {
                 // 旧快照可能仍持有参照数组。代次有变化时只写入新数组。
                 generations = new uint[count];
-                world.Generations.Slice(start, gap).CopyTo(generations);
+                source[..gap].CopyTo(generations);
                 if (gap < count)
                 {
                     for (int i = gap; i < count; i++) ids[i] = start + i + 1;
-                    world.Generations.Slice(start + gap + 1, count - gap).CopyTo(generations.AsSpan(gap));
+                    source[(gap + 1)..].CopyTo(generations.AsSpan(gap));
                 }
                 if (full) fullGenerations ??= generations;
             }
@@ -304,7 +305,7 @@ public sealed class Query
                 {
                     int id = start + w * 64 + BitOperations.TrailingZeroCount(bits);
                     ids[row] = id;
-                    generations[row++] = world.Generations[id];
+                    generations[row++] = source[id - start];
                     bits &= bits - 1;
                 }
             }
