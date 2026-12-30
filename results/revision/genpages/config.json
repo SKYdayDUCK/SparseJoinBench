@@ -1,0 +1,149 @@
+{
+  "engines": [
+    "densex8",
+    "genpages8",
+    "densex16",
+    "genpages16"
+  ],
+  "groups": {
+    "densex8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "densex",
+      "trace"
+    ],
+    "genpages8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "genpages",
+      "trace"
+    ],
+    "densex16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "densex",
+      "trace"
+    ],
+    "genpages16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "genpages",
+      "trace"
+    ]
+  },
+  "native": true,
+  "runs": 12,
+  "order": [
+    [
+      "densex8",
+      "genpages8",
+      "genpages16",
+      "densex16"
+    ],
+    [
+      "genpages8",
+      "densex16",
+      "densex8",
+      "genpages16"
+    ],
+    [
+      "densex16",
+      "genpages16",
+      "genpages8",
+      "densex8"
+    ],
+    [
+      "genpages16",
+      "densex8",
+      "densex16",
+      "genpages8"
+    ],
+    [
+      "densex8",
+      "genpages8",
+      "genpages16",
+      "densex16"
+    ],
+    [
+      "genpages8",
+      "densex16",
+      "densex8",
+      "genpages16"
+    ],
+    [
+      "densex16",
+      "genpages16",
+      "genpages8",
+      "densex8"
+    ],
+    [
+      "genpages16",
+      "densex8",
+      "densex16",
+      "genpages8"
+    ],
+    [
+      "densex8",
+      "genpages8",
+      "genpages16",
+      "densex16"
+    ],
+    [
+      "genpages8",
+      "densex16",
+      "densex8",
+      "genpages16"
+    ],
+    [
+      "densex16",
+      "genpages16",
+      "genpages8",
+      "densex8"
+    ],
+    [
+      "genpages16",
+      "densex8",
+      "densex16",
+      "genpages8"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "f7a913091f2f536457a931f02bc097bc9ce56090040594500f6b8769cabd849a"
+  }
+}

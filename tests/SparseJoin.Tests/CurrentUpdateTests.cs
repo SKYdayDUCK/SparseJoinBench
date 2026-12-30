@@ -35,6 +35,49 @@ internal static class CurrentUpdateTests
             AcrossWindow(persistent);
         }
         CompactShift();
+        SetSharedPage();
+    }
+
+    private static void SetSharedPage()
+    {
+        var world = World.CreateDense(2048, 64, pageGenerations: true);
+        var column = world.ImportDense<float>("分页", new float[world.Capacity], 64);
+        var query = world.Select(column).Build(new()
+        {
+            Refresh = RefreshMode.Incremental, ShareSourcePages = true,
+            ReusePreviousLayout = true, ReuseUnchangedPages = true
+        });
+        var target = world.GetEntity(100);
+        var held = query.Refresh();
+        long version = world.Version;
+        Check(world.TrySetCurrent(target.Id, column, 0f));
+        var same = query.Refresh();
+        Check(same.Version == version + 1 && ReferenceEquals(same.GetBlock(1), held.GetBlock(1)));
+        Check(world.TryRemoveCurrent(target.Id, column));
+        var missing = query.Refresh();
+        Check(!missing.TryGet(target, column, out _));
+        Check(world.TrySetCurrent(target.Id, column, 0f));
+        var restored = query.Refresh();
+        Check(restored.Version == version + 3 && restored.Count == world.Capacity && column.CopyOnWriteCount == 0);
+        Check(restored.GetBlock(1).Read(column).Overlaps(held.GetBlock(1).Read(column)));
+        Check(world.TrySetCurrent(target.Id, column, -0f));
+        var latest = query.Refresh();
+        Check(latest.Version == version + 4 && column.CopyOnWriteCount == 1 && query.LastRefresh.BlocksBuilt == 1);
+        Check(latest.TryGet(target, column, out float value) && BitConverter.SingleToInt32Bits(value) == int.MinValue);
+        Check(restored.TryGet(target, column, out value) && BitConverter.SingleToInt32Bits(value) == 0);
+        Check(held.TryGet(target, column, out value) && BitConverter.SingleToInt32Bits(value) == 0);
+
+        world.Destroy(target);
+        version = world.Version;
+        Check(!world.TrySetCurrent(target.Id, column, 7f) && world.Version == version);
+        var vacant = query.Refresh();
+        Check(vacant.Version == version && vacant.Count == world.Capacity - 1 && !vacant.TryGet(target, column, out _));
+        var replacement = world.Create(target.Id);
+        Check(world.TrySetCurrent(target.Id, column, 9f));
+        Reject<InvalidOperationException>(() => world.Set(target, column, 7f));
+        var rebuilt = query.Refresh();
+        Check(rebuilt.Version == version + 2 && rebuilt.TryGet(replacement, column, out value) && value == 9f);
+        Check(!rebuilt.TryGet(target, column, out _) && !latest.TryGet(replacement, column, out _));
     }
 
     private static void CompactShift()
@@ -66,7 +109,8 @@ internal static class CurrentUpdateTests
     {
         var target = world.GetEntity(191);
         var neighbor = world.GetEntity(192);
-        world.Set(target, column, 0);
+        long before = world.Version;
+        Check(world.TrySetCurrent(target.Id, column, 0) && world.Version == before + 1);
         world.Set(neighbor, column, 42);
         var selection = world.Select(column);
         var query = selection.Build(new() { Refresh = RefreshMode.Incremental });
@@ -77,6 +121,10 @@ internal static class CurrentUpdateTests
         int calls = 0;
         var identity = new Transform(value => { calls++; return value; });
         var foreign = new World(385).Register<int>("外部");
+        Reject<ArgumentNullException>(() => world.TrySetCurrent(-1, null!, 1));
+        Reject<ArgumentException>(() => world.TrySetCurrent(-1, foreign, 1));
+        foreach (int id in new[] { -1, world.Capacity, 190 })
+            Check(!world.TrySetCurrent(id, column, 1));
         Reject<ArgumentNullException>(() => world.TryUpdateCurrent<int, Transform>(191, null!, identity));
         Reject<ArgumentException>(() => world.TryUpdateCurrent(191, foreign, identity));
         foreach (int id in new[] { -1, world.Capacity, 190, 384 })
@@ -107,10 +155,12 @@ internal static class CurrentUpdateTests
         Reject<InvalidOperationException>(() => world.TryUpdateCurrent(target.Id, column, new Transform(value =>
         {
             world.Destroy(target);
-            world.Set(world.Create(target.Id), column, 73);
+            world.Create(target.Id);
+            Check(world.TrySetCurrent(target.Id, column, 73));
             return value + 9;
         })));
         var current = world.GetEntity(target.Id);
+        Reject<InvalidOperationException>(() => world.Set(target, column, 5));
         Check(world.Version == version + 3 && !world.IsAlive(target));
         Check(world.TryGet(current, column, out n) && n == 73);
         Check(!world.TryGet(target, column, out _));

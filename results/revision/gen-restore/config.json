@@ -1,0 +1,222 @@
+{
+  "engines": [
+    "genpages8",
+    "setcurrent8",
+    "genpages16",
+    "setcurrent16"
+  ],
+  "groups": {
+    "genpages8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "genpages",
+      "trace"
+    ],
+    "setcurrent8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "setcurrent",
+      "trace"
+    ],
+    "genpages16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "genpages",
+      "trace"
+    ],
+    "setcurrent16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "setcurrent",
+      "trace"
+    ]
+  },
+  "native": true,
+  "runs": 24,
+  "order": [
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ],
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ],
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ],
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ],
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ],
+    [
+      "genpages8",
+      "setcurrent8",
+      "setcurrent16",
+      "genpages16"
+    ],
+    [
+      "setcurrent8",
+      "genpages16",
+      "genpages8",
+      "setcurrent16"
+    ],
+    [
+      "genpages16",
+      "setcurrent16",
+      "setcurrent8",
+      "genpages8"
+    ],
+    [
+      "setcurrent16",
+      "genpages8",
+      "genpages16",
+      "setcurrent8"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "3f463bfce4efd6872b2e1ea5084997b5bc244f4ba492f5a1747da5505c3e483e"
+  },
+  "restore": true
+}

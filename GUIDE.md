@@ -259,6 +259,23 @@ readonly record struct Damage(int Amount) : IComponentUpdate<Health>
 
 如果要移除这个位置上当前单位的组件，可用 `world.TryRemoveCurrent(7, hp)`。成功时返回 `true` 并推进一次版本。越界、空位和缺少组件都返回 `false`，版本不变。传入空列或其他世界的列会抛出参数异常。若命令针对最初选中的单位，继续用 `Remove(entity, hp)` 验证代次。
 
+如果新值已经确定，且当前单位可能还没有这个组件，使用 `TrySetCurrent`。例如补给区给当前单位补上完整生命值。
+
+~~~csharp
+bool written = world.TrySetCurrent(7, hp, new Health(100, 100));
+~~~
+
+只要 7 号槽位有活的实体，调用就会添加或覆盖其生命组件。成功时即使数值相同也会推进一个版本。空位和越界返回 `false`，无效列会抛出参数异常。它和 `Set` 共用写入逻辑，仍保留写时复制和旧快照隔离。省去的工作是取出当前句柄后立即再用同一个句柄验证一次身份。
+
+| 写者当前掌握的信息 | 操作 |
+| --- | --- |
+| 持有原来选中的实体，可能已经跨帧 | 保存 `Entity`，写入前检查 `IsAlive`，用 `Set` 写入 |
+| 已知当前槽位，要从旧值计算新值 | `TryUpdateCurrent`，缺失组件时失败 |
+| 已知当前槽位和要写的值，可以新增组件 | `TrySetCurrent` |
+| 已知当前槽位，要撤销某一组件 | `TryRemoveCurrent` |
+
+[按编号恢复组件的实测](results/GEN_RESTORE.md)分别列出写入耗时和首次完整结果。
+
 ## 7　从现成的数据批量导入
 
 如果所有本地 ID 都有效，可以一次创建整个编号范围，再按列导入。下面沿用战斗示例的 `Health` 类型。
@@ -279,6 +296,29 @@ living.Refresh();
 ~~~
 
 这里有 4,096 个活实体，只有两个拥有生命组件。若只有 7 和 12 两个实体存活，用普通构造函数和两次 `Create` 建立世界，再导入同一列。`Import` 每次新建一列，按**当前**存活的 ID 写入，条目可以乱序。重复 ID、越界或空位会让本次导入整体失败。非空列成功导入后，世界版本递增一次。延迟到下一帧执行的命令仍要保存原实体句柄并核实代次。
+
+### 什么时候需要为每个实体保存独立的代数
+
+游戏把 7 号槽位分给一只怪物，怪物死亡后又把 7 号分给一只新怪物。两只怪物的编号相同，旧的延迟伤害却不能落到新怪物身上。为此，`Entity` 同时保存世界身份、编号和代数。每复用一次编号，该编号的代数增加一。
+
+`World.CreateDense` 在一开始就创建全部实体。如果大部分编号一生只用一次，可以让各块先共用一页全为 1 的代数。下面两个槽位都属于第一块。
+
+~~~csharp
+var monsters = World.CreateDense(1 << 20, blockSize: 256, pageGenerations: true);
+var old = monsters.GetEntity(7);
+var nextDoor = monsters.GetEntity(8);
+monsters.Destroy(old);
+var replacement = monsters.Create(7);
+Console.WriteLine(replacement.Generation);  // 2
+Console.WriteLine(monsters.IsAlive(old));    // False
+Console.WriteLine(monsters.IsAlive(nextDoor)); // True
+~~~
+
+重新创建 7 号时，世界给第一块分配独立的一页，只把 7 号从 1 改成 2。8 号仍是第一代。之后再复用本块中的任何编号，都直接在这页内更新。仅销毁实体、修改组件值或移除组件不会为该块分配代数页。末块不足一整页时只复制有效范围。
+
+原来的 `World.CreateDense(capacity, blockSize)` 仍使用连续的 `uint[]`。大量槽位反复复用、频繁执行随机句柄检查，或要避免第一次复用时分配内存，可以优先用连续数组。评估分页时看世界存活期间**累计有多少个块发生过编号复用**。只看这一帧重建了多少个实体，容易低估常驻页数。两种布局在创建时选择，世界存活期间保持不变。
+
+`pageGenerations` 控制写者的存储方式。`QueryOptions.ShareGenerationVectors` 控制查询快照能否共享内容相同的整块代数数组。两个开关相互独立。快照不会直接持有写者后续会修改的页。参见[实体编号复用实验](results/GENERATION_REUSE.md)和[带读写的对照](results/GENPAGES.md)。
 
 ### 已按实体编号排好的一整列
 

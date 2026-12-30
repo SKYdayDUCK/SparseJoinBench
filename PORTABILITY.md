@@ -204,6 +204,60 @@ python3 -B experiments/PageMix/run.py --verify results/revision/page-mix
 
 按[混合写入实验](experiments/PageMix/README.md)在目标主机发布并执行 PageMix。固定每批 32 个写入，在全同值批次占比为 0%、25%、50%、75%、100% 时，分别核对开启检查和标准配置的写入、刷新及合计。包含实际改值的批次分别测首个、末个或全部目标变更。每组每个场景先在进程内对 32 批取算术平均值，再跨轮取中位数。每批写者都应推进 32 个版本。核对 26 个进程、10,816 条原始记录、104 条汇总和配对胜平负。
 
+### 代数表、编号复用和分区调度
+
+先回放已发布的数据，再采集本机结果。按[稠密导入实验](experiments/Mutation/dense.md)和[编号复用实验](experiments/GenerationReuse/README.md)编译本机的 `Mutation` 和 `GenerationReuse`。先完成库的 Release 测试与打包。检查旧句柄、非首块、单行尾块和三代实体在历史快照中的值。以下命令均从仓库根目录执行，输出目录必须尚不存在。
+
+~~~bash
+verify_generations() {
+  for d in genpages gen-scheduling; do
+    python3 -B experiments/Mutation/genpages.py --verify "$1/$d" || return 1
+  done
+  for d in generation-reuse generation-spread; do
+    python3 -B experiments/GenerationReuse/run.py --verify "$1/$d" || return 1
+  done
+}
+verify_generations results/revision || exit 1
+D=results/revision/field-genpages
+python3 -B experiments/Mutation/field.py --verify "$D"
+python3 -B experiments/Mutation/field_pairs.py --root "$D" --verify "$D/pairs.csv"
+
+python3 -B experiments/Mutation/field_sensitivity.py --root "$D" --verify "$D/sensitivity.csv"
+
+M=.bench/field-native/Mutation
+G=.bench/reuse-id-native/GenerationReuse
+python3 -B experiments/Mutation/genpages.py --exe "$M" --out .bench/genpages
+python3 -B experiments/Mutation/genpages.py --scheduling --exe "$M" --out .bench/gen-scheduling
+python3 -B experiments/GenerationReuse/run.py --exe "$G" --out .bench/generation-reuse
+python3 -B experiments/GenerationReuse/run.py --fixed-count --exe "$G" --out .bench/generation-spread
+verify_generations .bench || exit 1
+~~~
+
+| 目录 | 进程 | 检查要点 |
+| --- | ---: | --- |
+| genpages | 48 | 2,304 批、450 项配对。固定分区数核对两种代数表的首次结果、分配和峰值 RSS |
+| gen-scheduling | 128 | 6,144 批、2,100 项配对。比较分区上限与两侧等待方式，保留各组 CPU 和墙钟时间 |
+| generation-reuse | 140 | 56 项汇总。检查版本、存活数、代数和以及首遍分配下界 |
+| generation-spread | 144 | 48 项汇总。每遍固定 4,096 个编号，六档各有十二对 |
+
+若外部项目已就绪，在[同一组入口](experiments/Mutation/dense.md#实体代数按需分页)上另起 `--profile genpages` 正式十方实验。检查 144 个进程、6,912 条批次和 1,180 条逐对比较及 118 条逐轮剔除的统计。采集前后保留入口哈希、主机与容器可见处理器、配额和亲和性。固定 8 分区和 16 分区分开给出结果。受限 CPU 下，若 16 分区变慢，同时检查短自旋、直接挂起与 4 或 6 分区的独立实验。
+
+### 当前编号的写入与完整动态复测
+
+先核对[直接写入的适用条件](GUIDE.md#已知当前槽位时怎样改值)。测试须覆盖世界从全员存活变为空位、编号重建、旧句柄拒绝、共享页的同值恢复及正负零位模式。在目标机用同一个 Native AOT 入口做两条路径的消融，再复测十方。命令和采样口径见[恢复组件](experiments/Mutation/dense.md#按编号直接恢复组件)。
+
+~~~bash
+python3 -B experiments/Mutation/genpages.py --verify results/revision/gen-restore
+D=results/revision/field-setcurrent
+python3 -B experiments/Mutation/field.py --verify "$D"
+python3 -B experiments/Mutation/field_pairs.py --root "$D" --verify "$D/pairs.csv"
+python3 -B experiments/Mutation/field_sensitivity.py --root "$D" --verify "$D/sensitivity.csv"
+python3 -B experiments/Mutation/genpages.py --restore --exe .bench/field-native/Mutation --out .bench/gen-restore
+python3 -B experiments/Mutation/genpages.py --verify .bench/gen-restore
+~~~
+
+核对 24 轮、96 个进程、4,608 条批次。分开报告两档分区中恢复 Z 的首批写入、后续写入、各自刷新和累计 1、9、73 次读取后的端到端时间。另做 `--profile setcurrent` 的十二轮十方对照，核验标准与 `genpages` 相同。两组十方对照分别统计，不合并最优项。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

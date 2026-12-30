@@ -1,0 +1,32 @@
+{
+  "source": "456ea1a86c2da324a188acf71fba88d30ab1afe7",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "experiments/Mutation/dense.md#单独比较分区数和等待方式",
+  "start_utc": "2026-12-30T05:09:19.7628183Z",
+  "end_utc": "2026-12-30T05:09:35.5582689Z",
+  "entry_sha256": "f79883438644a891213ce9f7bf46f026e8d366cba47aaa6ebf0d212d1ce707bd",
+  "processes": 128,
+  "batches": 6144,
+  "profile": "genpages",
+  "scheduling": true
+}

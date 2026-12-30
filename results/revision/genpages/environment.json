@@ -1,0 +1,35 @@
+{
+  "source": "269790f7684a310c6b1c80f2eca0f73f4972436b",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "experiments/Mutation/dense.md#实体代数按需分页",
+  "start_utc": "2026-12-30T04:54:16.0730395Z",
+  "end_utc": "2026-12-30T04:54:21.5374759Z",
+  "entry_sha256": "f7a913091f2f536457a931f02bc097bc9ce56090040594500f6b8769cabd849a",
+  "processes": 48,
+  "batches": 2304,
+  "profiles": [
+    "densex",
+    "genpages"
+  ],
+  "trace": true
+}
