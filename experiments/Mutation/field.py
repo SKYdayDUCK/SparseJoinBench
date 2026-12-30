@@ -1,4 +1,4 @@
-"""十个外部实现与 Update8、Update16 的冷启动动态对照。单轮仅供试跑。
+"""十个外部实现与两种候选配置的冷启动动态对照。单轮仅供试跑。
 
 --verify DIR 离线回放全部记录，无须被测程序。摘要只能核对格式，不能证明上游身份。
 """
@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+import four_affinity
 import layout
 import layout_report
 import run as mutation
@@ -24,21 +25,29 @@ from verify_current import unique_dict
 STANDALONE = ("Bevy", "EnTT", "Flecs", "Specs", "EntityX", "Ark", "Goke")
 MANAGED = ("Entitas", "Frent")
 EXTERNAL = (*STANDALONE, *MANAGED, "Ritmo")
-PROFILES = ("range", "overlap", "densex", "genpages", "setcurrent", "rangeids", "runids")
+PROFILES = ("range", "overlap", "densex", "genpages", "setcurrent", "rangeids", "runids", "four")
 TABLES = ("raw.csv", "processes.csv", "summary.csv", "stages.csv", "compare.csv", "all-configs.csv")
 
 
-def protocol(native, runs, hashes, profile=None):
+def protocol(native, runs, hashes, profile=None, driver_affinity=None):
     if type(native) is not bool or type(runs) is not int or runs not in (1, 12):
         raise ValueError("执行方式或轮数错误")
     entry = "Mutation" if native else "Mutation.dll"
-    groups = {name: {"entry": entry, "args": [*layout.UPDATES[name], "cold"]}
-              for name in ("Update8", "Update16")}
-    if profile is not None:
-        if profile not in PROFILES:
+    if profile == "four":
+        if not native:
+            raise ValueError("four 配置需要 --native")
+        if (not isinstance(driver_affinity, list) or len(driver_affinity) != 4
+                or any(type(cpu) is not int or cpu < 0 for cpu in driver_affinity)
+                or sorted(set(driver_affinity)) != driver_affinity):
+            raise ValueError("four 配置要求采集进程恰好绑定四个逻辑 CPU，按编号升序记录")
+        groups = {name: {"entry": entry, "args": ["four", name.lower()]}
+                  for name in ("Default", "Single4")}
+    else:
+        if profile is not None and profile not in PROFILES:
             raise ValueError("未知的稠密导入配置")
-        for group in groups.values():
-            group["args"].append(profile)
+        suffix = [] if profile is None else [profile]
+        groups = {name: {"entry": entry, "args": [*layout.UPDATES[name], "cold", *suffix]}
+                  for name in ("Update8", "Update16")}
     for name in EXTERNAL:
         groups[name] = {"entry": name, "args": ["--mutation"] if name in (*MANAGED, "Ark", "Goke", "Ritmo") else []}
     engines = list(groups)
@@ -48,6 +57,8 @@ def protocol(native, runs, hashes, profile=None):
                   measured_cycles=3, sha256=hashes)
     if profile is not None:
         config["profile"] = profile
+    if profile == "four":
+        config["driver_affinity"] = driver_affinity
     return config
 
 
@@ -88,8 +99,9 @@ def report(out, config, execute):
 
 
 def measure(args, out):
+    cpus = four_affinity.current_cpus() if args.profile == "four" else None
     files = artifacts(args)
-    config = protocol(args.native, args.runs, layout.hashes(files), args.profile)
+    config = protocol(args.native, args.runs, layout.hashes(files), args.profile, cpus)
 
     def execute(name):
         group = config["groups"][name]
@@ -116,7 +128,7 @@ def replay(folder):
     required = [*EXTERNAL, "node", "dotnet", "Entitas.dll", "Frent.dll", "package-lock.json"]
     required += ["Mutation"] if data["native"] else ["Mutation.dll", "SparseJoin.dll"]
     verify.check_hashes(hashes, dict.fromkeys(required))
-    config = protocol(data["native"], data["runs"], hashes, data.get("profile"))
+    config = protocol(data["native"], data["runs"], hashes, data.get("profile"), data.get("driver_affinity"))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw = verify.table(folder / "raw.csv")
@@ -141,13 +153,14 @@ def replay(folder):
             if verify.table(out / filename) != verify.table(folder / filename):
                 raise ValueError(f"{filename} 与离线重算不符")
     print(f"核验通过：{count} 个进程，{count * 48} 个批次，试跑={config['trial']}")
+    return config
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--native", action="store_true")
-    parser.add_argument("--profile", choices=PROFILES, help="两档 Update 同时使用指定稠密导入配置")
+    parser.add_argument("--profile", choices=PROFILES, action="append", help="指定稠密导入配置或四核原生对照 four")
     parser.add_argument("--node", default="node")
     parser.add_argument("--runs", type=int, choices=(1, 12), default=12)
     paths = ["dll", "out", *(name.lower() for name in EXTERNAL)]
@@ -157,6 +170,12 @@ def main():
     if args.verify:
         replay(args.verify)
         return
+    if args.profile:
+        if len(args.profile) != 1:
+            parser.error("--profile 只能指定一次")
+        args.profile = args.profile[0]
+        if args.profile == "four" and not args.native:
+            parser.error("four 配置需要 --native")
     for name in paths:
         if not getattr(args, name):
             parser.error(f"采集缺少 --{name}")

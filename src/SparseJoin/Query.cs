@@ -44,13 +44,13 @@ public sealed record QueryOptions
     public bool Simd { get; init; } = true;
     /// <summary>快照刷新策略，默认根据成员关系变化的块占比自动选择。</summary>
     public RefreshMode Refresh { get; init; } = RefreshMode.Adaptive;
-    /// <summary>快照按实体查找行时使用的块内索引，默认使用 Rank。</summary>
-    public LookupMode Lookup { get; init; } = LookupMode.Rank;
+    /// <summary>快照按实体查找行时使用的块内索引，默认使用 Adaptive。</summary>
+    public LookupMode Lookup { get; init; } = LookupMode.Adaptive;
     /// <summary>
-    /// 默认显式保存 ID。隐式区间用起点和行数表示，优先于 Lookup，直接按偏移查找。
+    /// 默认隐式保存连续 ID。隐式区间用起点和行数表示，优先于 Lookup，直接按偏移查找。
     /// 首次读取隐式区间的 Block.Ids 时才会分配并保留 ID 数组。
     /// </summary>
-    public IdStorageMode IdStorage { get; init; } = IdStorageMode.Explicit;
+    public IdStorageMode IdStorage { get; init; } = IdStorageMode.Contiguous;
     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
     public bool ShareColumns { get; init; } = true;
     /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>
@@ -60,8 +60,8 @@ public sealed record QueryOptions
     /// 则发布新版本并沿用全部块。默认关闭。
     /// </summary>
     public bool ReuseUnchangedPages { get; init; }
-    /// <summary>允许命中全部编号的完整块复用本查询首个满块的只读代次数组，仅在代次逐项相同时复用。默认关闭。</summary>
-    public bool ShareGenerationVectors { get; init; }
+    /// <summary>默认允许完整命中的满块复用本查询首个满块的只读代次数组，仅在代次逐项相同时复用。可显式设为 false 关闭。</summary>
+    public bool ShareGenerationVectors { get; init; } = true;
     /// <summary>
     /// 仅在启用 ShareColumns 的增量刷新中，为每块额外保留最近一种不同的 ID 和代际布局及其投影值。
     /// 适用于成员反复增删的场景，默认关闭。全量重建时清空历史。
@@ -78,7 +78,7 @@ public sealed record QueryOptions
 /// <param name="FullRebuild">是否执行了全量重建，包括首次刷新。</param>
 public readonly record struct RefreshStats(int BlocksBuilt, int ColumnsCopied, int BlocksShared, bool FullRebuild);
 
-/// <summary>单写者负责计数和刷新。并发读者通过 Capture 获取一次完整发布。</summary>
+/// <summary>计数和刷新遵循世界的同步模式。并发读者通过 Capture 无锁获取一次完整发布。</summary>
 public sealed class Query
 {
     private readonly World world;
@@ -92,6 +92,7 @@ public sealed class Query
     private uint[]? fullGenerations;
     private Snapshot? current;
     private long lastCheckedVersion;
+    private RefreshStats lastRefresh;
 
     private enum Change : byte { Clean, Value, Membership }
 
@@ -116,12 +117,13 @@ public sealed class Query
             history = new (Block?, long)[world.BlockCount];
     }
 
-    /// <summary>仅供写者读取的最近一次成功刷新统计。</summary>
-    public RefreshStats LastRefresh { get; private set; }
+    /// <summary>最近一次成功刷新统计。</summary>
+    public RefreshStats LastRefresh { get { using var guard = world.Enter(); return lastRefresh; } }
 
     /// <summary>按当前世界逐块计算匹配数，不构造或复用快照。</summary>
     public int CountMatches()
     {
+        using var guard = world.Enter();
         mask.Validate();
         int count = 0;
         for (int block = 0; block < world.BlockCount; block++)
@@ -139,6 +141,7 @@ public sealed class Query
     /// <summary>构建完成后一次发布。无相关变化时，非全量模式保留原快照及其版本。</summary>
     public Snapshot Refresh()
     {
+        using var guard = world.Enter();
         mask.Validate();
         var old = current;
         int count = world.BlockCount;
@@ -148,7 +151,7 @@ public sealed class Query
         {
             if (world.Version == lastCheckedVersion)
             {
-                LastRefresh = new RefreshStats(0, 0, count, false);
+                lastRefresh = new RefreshStats(0, 0, count, false);
                 return old!;
             }
             Span<int> candidates = stackalloc int[Math.Min(World.LogCapacity, count)];
@@ -166,7 +169,7 @@ public sealed class Query
             if (dirty == 0)
             {
                 lastCheckedVersion = world.Version;
-                LastRefresh = new RefreshStats(0, 0, count, false);
+                lastRefresh = new RefreshStats(0, 0, count, false);
                 return old!;
             }
             full = options.Refresh == RefreshMode.Adaptive && structural > 0
@@ -186,7 +189,7 @@ public sealed class Query
                 {
                     var reused = old!.ReuseBlocks(world.Version, changed);
                     lastCheckedVersion = world.Version;
-                    LastRefresh = new RefreshStats(0, 0, count, false);
+                    lastRefresh = new RefreshStats(0, 0, count, false);
                     Volatile.Write(ref current, reused);
                     return reused;
                 }
@@ -244,7 +247,7 @@ public sealed class Query
             }
         }
         lastCheckedVersion = world.Version;
-        LastRefresh = new RefreshStats(built, copied, count - built, full);
+        lastRefresh = new RefreshStats(built, copied, count - built, full);
         Volatile.Write(ref current, next);
         return next;
     }

@@ -5,7 +5,7 @@ internal static class ImplicitIdTests
 {
     internal static void Run()
     {
-        Check(new QueryOptions().IdStorage == IdStorageMode.Explicit);
+        Check(new QueryOptions() is { IdStorage: IdStorageMode.Contiguous, Lookup: LookupMode.Adaptive });
         foreach (var lookup in Enum.GetValues<LookupMode>())
         {
             Ranges(lookup, IdStorageMode.FullBlocks, 64, 147, [(0, 64), (64, 64), (128, 19)]);
@@ -160,7 +160,11 @@ internal static class ImplicitIdTests
         var filter = world.ImportDense<int>("筛选", new int[129]);
         var selection = world.Select(x, filter).Project(x);
         RejectOutOfRange(() => selection.Build(new() { IdStorage = (IdStorageMode)99 }));
-        var explicitBlock = selection.Build().Refresh().GetBlock(1);
+        var defaults = selection.Build().Refresh();
+        Check(defaults.GetBlock(0).Generations.Overlaps(defaults.GetBlock(1).Generations));
+        var separate = selection.Build(new() { IdStorage = IdStorageMode.Explicit, ShareGenerationVectors = false }).Refresh();
+        Check(!separate.GetBlock(0).Generations.Overlaps(separate.GetBlock(1).Generations));
+        var explicitBlock = separate.GetBlock(1);
         Check(explicitBlock.TryGetIdRange(out int start) && start == 64 && explicitBlock.GetId(63) == 127);
         var query = selection.Build(new()
         {
@@ -214,20 +218,28 @@ internal static class ImplicitIdTests
         var target = world.GetEntity(size / 2);
         using var barrier = new Barrier(5);
         void Sync() => Check(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
-        void Read()
+        long Read()
         {
+            // 在独立快照上预热，计量窗口只覆盖共享块的首次读取。
+            var warm = world.Select(x).Build().Refresh().GetBlock(0);
+            Check(warm.Ids.Length == size);
+            _ = GC.GetAllocatedBytesForCurrentThread();
             Sync();
+            long before = GC.GetAllocatedBytesForCurrentThread();
             var ids = block.Ids;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Sync();
             Check(ids == block.Ids && ids.Length == size && ids.SequenceEqual(block.Read(x)));
             Check(held.TryGet(target, x, out int n) && n == target.Id);
+            return allocated;
         }
         var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(Read)).ToArray();
         Sync();
         world.Remove(target, x);
         var latest = query.Refresh();
         Sync();
-        Task.WhenAll(readers).GetAwaiter().GetResult();
+        long totalAllocated = Task.WhenAll(readers).GetAwaiter().GetResult().Sum();
+        Check(totalAllocated >= size * sizeof(int) && totalAllocated < 2 * size * sizeof(int));
         Check(latest.Count == size - 1 && !latest.TryGet(target, x, out _));
         Check(latest.GetBlock(0).GetId(target.Id) == target.Id + 1);
     }

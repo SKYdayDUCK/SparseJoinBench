@@ -1,9 +1,8 @@
-"""离线逐对比较 Update8、Update16 与十个外部实现。best 为当前指定对手的中位数。"""
+"""离线逐对比较两种候选配置与十个外部实现。best 为当前指定对手的中位数。"""
 
 import argparse
 from collections import defaultdict
 import csv
-import json
 from pathlib import Path
 import sys
 
@@ -14,12 +13,12 @@ import verify
 
 
 def pairs(root):
-    field.replay(root)
-    if json.loads((root / "config.json").read_text(encoding="utf-8-sig"))["trial"]:
+    config = field.replay(root)
+    if config["trial"]:
         raise ValueError("单轮试跑不能用于逐对比较")
     _, metrics = layout_report.stages(root, defaultdict(list))
     rows = ["engine stage event reads metric value external best ratio wins ties losses".split()]
-    for candidate in ("Update8", "Update16"):
+    for candidate in config["engines"][:2]:
         for rival in field.EXTERNAL:
             selected = {key: {candidate: group[candidate], rival: group[rival]}
                         for key, group in metrics.items()}

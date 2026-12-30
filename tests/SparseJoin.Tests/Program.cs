@@ -7,6 +7,7 @@ BulkImport(true);
 BulkImport(false);
 DenseImportTests.Run();
 PagedGenerationTests.Run();
+WorldConcurrencyTests.Run();
 CacheAndRefresh();
 Differential(true);
 Differential(false);
@@ -96,7 +97,7 @@ static void Validation()
     Reject<ArgumentOutOfRangeException>(() => w.Select(a).Build(new() { Refresh = (RefreshMode)99 }));
 
     var selection = w.Select(a);
-    var query = selection.Build();
+    var query = selection.Build(new() { Lookup = LookupMode.Rank, IdStorage = IdStorageMode.Explicit });
     Reject<InvalidOperationException>(() => query.Capture());
     var idsOnly = selection.Project().Build().Refresh();
     Check(idsOnly.Count == 1 && idsOnly.GetBlock(0).Count == 0);
@@ -114,7 +115,10 @@ static void Validation()
         var empty = w.Select(b).Build(new() { Lookup = lookup }).Refresh();
         Check(empty.IndexBytes == 0 && !empty.TryGet(e, b, out _));
     }
-    var dense = w.Select(a).Build(new() { Lookup = LookupMode.Dense, Refresh = RefreshMode.Full });
+    var dense = w.Select(a).Build(new()
+    {
+        Lookup = LookupMode.Dense, IdStorage = IdStorageMode.Explicit, Refresh = RefreshMode.Full
+    });
     var full = dense.Refresh();
     Check(full.IndexBytes == 256 && !ReferenceEquals(full, dense.Refresh()));
     Check(w.Select(a).Build(new() { Lookup = LookupMode.BinarySearch }).Refresh().IndexBytes == 0);

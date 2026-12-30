@@ -37,8 +37,12 @@ var totalHp = new IncrementalSum(block =>
 });
 var before = combatQuery.Refresh();
 long initialHp = totalHp.Sum(before);
-world.Set(warrior, hp, new Health(65, 100));
-combatQuery.Refresh();
+// 在同一个同步批次内更新生命并发布战斗快照。
+world.WriteBatch(w =>
+{
+    w.Set(warrior, hp, new Health(65, 100));
+    combatQuery.Refresh();
+});
 var after = combatQuery.Capture();
 if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
     throw new InvalidOperationException("战士未进入战斗快照。");
@@ -51,7 +55,7 @@ for (int i = 0; i < after.BlockCount; i++)
     var positions = block.Read(pos);
     var health = block.Read(hp);
     for (int j = 0; j < block.Count; j++)
-        Console.WriteLine($"实体 {block.Ids[j]} 位于 ({positions[j].X}, {positions[j].Y})，生命 {health[j].Current}/{health[j].Max}");
+        Console.WriteLine($"实体 {block.GetId(j)} 位于 ({positions[j].X}, {positions[j].Y})，生命 {health[j].Current}/{health[j].Max}");
 }
 
 world.Remove(warrior, pos);

@@ -1,9 +1,8 @@
-"""逐次剔除同一完整轮，比较 Update8、Update16 与十个外部实现中最低的剩余轮次中位数。"""
+"""逐次剔除同一完整轮，比较两种候选配置与十个外部实现中最低的剩余轮次中位数。"""
 
 import argparse
 from collections import defaultdict
 import csv
-import json
 from pathlib import Path
 from statistics import median
 import sys
@@ -15,12 +14,12 @@ import verify
 
 
 def sensitivity(root):
-    field.replay(root)
-    if json.loads((root / "config.json").read_text(encoding="utf-8-sig"))["runs"] != 12:
+    config = field.replay(root)
+    if config["runs"] != 12:
         raise ValueError("仅接受 12 轮正式实验")
     _, metrics = layout_report.stages(root, defaultdict(list))
     rows = ["engine stage event reads metric lower ties higher".split()]
-    for candidate in ("Update8", "Update16"):
+    for candidate in config["engines"][:2]:
         for key, engines in metrics.items():
             lower = ties = higher = 0
             for omitted in engines[candidate]:

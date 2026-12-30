@@ -28,7 +28,19 @@ public readonly struct Entity : IEquatable<Entity>
     public static bool operator !=(Entity left, Entity right) => !left.Equals(right);
 }
 
-/// <summary>固定容量的单写者世界。世界、查询和缓存操作串行执行，并发读者使用已发布的快照。</summary>
+/// <summary>控制同一世界及其查询和缓存的可变操作如何串行执行。</summary>
+public enum WorldConcurrency
+{
+    /// <summary>默认模式。每个世界使用独立的可重入锁。</summary>
+    Synchronized,
+    /// <summary>不加锁。调用方必须串行访问可变状态，并发读者使用已发布的快照。</summary>
+    SingleWriter
+}
+
+/// <summary>
+/// 固定容量的世界，默认同步访问。同步模式下初始化、变换和批写回调均在世界锁内执行，
+/// 可同线程重入，须遵守各回调的修改限制。不得等待需要该锁的其他线程或颠倒多锁获取顺序。
+/// </summary>
 public sealed class World
 {
     private readonly List<Column> columns = [];
@@ -43,26 +55,55 @@ public sealed class World
     private long runStartVersion;
     private int runBlock = -1;
     private int liveCount;
+    private long publishedVersion;
     internal object Identity { get; } = new();
+    internal object? SyncRoot { get; }
     internal int BlockCount { get; }
     internal bool PersistentBitmaps { get; }
 
+    internal readonly ref struct AccessScope
+    {
+        private readonly object? syncRoot;
+
+        internal AccessScope(object? syncRoot)
+        {
+            this.syncRoot = syncRoot;
+            if (syncRoot != null) Monitor.Enter(syncRoot);
+        }
+
+        public void Dispose()
+        {
+            if (syncRoot != null) Monitor.Exit(syncRoot);
+        }
+    }
+
+    internal AccessScope Enter() => new(SyncRoot);
+
+    /// <summary>创建时选定的并发模式。</summary>
+    public WorldConcurrency Concurrency { get; }
     /// <summary>编号上界，不含该值。</summary>
     public int Capacity { get; }
     /// <summary>每块覆盖的实体编号数。</summary>
     public int BlockSize { get; }
-    /// <summary>创建、销毁、写入及成功移除成员时递增的数据版本。</summary>
-    public long Version { get; private set; }
+    /// <summary>创建、销毁、写入及成功移除成员时递增的数据版本。独立读取可观察到批写中的中间版本。</summary>
+    public long Version => Volatile.Read(ref publishedVersion);
 
     /// <summary>容量必须为正，块大小为 64 的正整数倍。关闭常驻位图时按需从布尔成员表生成位图。</summary>
     public World(int capacity, int blockSize = 1024, bool persistentBitmaps = true)
-        : this(capacity, blockSize, persistentBitmaps, false) { }
+        : this(capacity, blockSize, persistentBitmaps, WorldConcurrency.Synchronized) { }
 
-    private World(int capacity, int blockSize, bool persistentBitmaps, bool pageGenerations)
+    /// <summary>按指定并发模式创建空世界。容量必须为正，块大小须为 64 的正整数倍。</summary>
+    public World(int capacity, int blockSize, bool persistentBitmaps, WorldConcurrency concurrency)
+        : this(capacity, blockSize, persistentBitmaps, false, concurrency) { }
+
+    private World(int capacity, int blockSize, bool persistentBitmaps, bool pageGenerations, WorldConcurrency concurrency)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         if (blockSize < 64 || blockSize % 64 != 0)
             throw new ArgumentOutOfRangeException(nameof(blockSize));
+        if (!Enum.IsDefined(concurrency)) throw new ArgumentOutOfRangeException(nameof(concurrency));
+        Concurrency = concurrency;
+        if (concurrency == WorldConcurrency.Synchronized) SyncRoot = new object();
         Capacity = capacity;
         BlockSize = blockSize;
         blockShift = BitOperations.IsPow2(blockSize) ? BitOperations.TrailingZeroCount((uint)blockSize) : -1;
@@ -83,22 +124,42 @@ public sealed class World
     /// 创建所有编号均为第一代存活实体的常驻位图世界，初始版本等于容量。
     /// pageGenerations 为 true 时，仅在块内首次重建实体时分配该块的独立代数页。
     /// </summary>
-    public static World CreateDense(int capacity, int blockSize, bool pageGenerations)
+    public static World CreateDense(int capacity, int blockSize, bool pageGenerations) =>
+        CreateDense(capacity, blockSize, pageGenerations, WorldConcurrency.Synchronized);
+
+    /// <summary>
+    /// 按指定并发模式创建常驻位图世界，所有编号均为第一代存活实体，初始版本等于容量。
+    /// pageGenerations 为 true 时各块在首次重建实体时分配独立代数页。
+    /// </summary>
+    public static World CreateDense(int capacity, int blockSize, bool pageGenerations, WorldConcurrency concurrency)
     {
-        var world = new World(capacity, blockSize, true, pageGenerations);
+        var world = new World(capacity, blockSize, true, pageGenerations, concurrency);
         Array.Fill(world.generations, 1u);
         Array.Fill(world.alive, ulong.MaxValue);
         int tail = capacity & 63;
         if (tail != 0) world.alive[^1] = (1UL << tail) - 1;
         world.liveCount = capacity;
-        world.initialVersion = world.Version = capacity;
+        world.initialVersion = world.publishedVersion = capacity;
         return world;
+    }
+
+    /// <summary>
+    /// 同步执行批写。同步模式下整个回调持有世界锁，允许同线程重入，禁止跨线程等待和锁顺序反转。
+    /// 异常会释放锁并向外传播，已完成的写入不回滚。Capture 不受世界锁阻塞，
+    /// 批内主动调用 Refresh 可提前发布中间结果。
+    /// </summary>
+    public void WriteBatch(Action<World> write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        using var guard = Enter();
+        write(this);
     }
 
     /// <summary>返回指定编号当前存活的实体句柄。编号越界或空闲时抛出异常。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Entity GetEntity(int id)
     {
+        using var guard = Enter();
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
         if (!IsOccupied(id)) throw new InvalidOperationException("该编号没有存活的实体。");
         return new Entity(Identity, id, GenerationAt(id));
@@ -152,6 +213,7 @@ public sealed class World
     private Column<T> AddDense<T>(string name, ReadOnlySpan<T> values, ColumnInitializer<T>? initialize,
         int pageSize) where T : unmanaged
     {
+        using var guard = Enter();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (pageSize != 0 && !BitOperations.IsPow2(pageSize)) throw new ArgumentOutOfRangeException(nameof(pageSize));
         if (liveCount != Capacity) throw new InvalidOperationException("整列初始化要求所有编号均已创建实体。");
@@ -178,7 +240,7 @@ public sealed class World
     }
 
     /// <summary>
-    /// 单写者按当前存活实体的编号批量新建一列，串行执行，不接收延迟命令。
+    /// 按当前存活实体的编号批量新建一列，串行执行，不接收延迟命令。
     /// 编号重复、越界或空闲时整列拒绝，世界版本不变。非空列成功发布时版本递增一次，
     /// 空列等同于注册。名称不能为 null、空字符串或纯空白。
     /// </summary>
@@ -207,6 +269,7 @@ public sealed class World
     private Column<T> ImportCore<T>(string name, ReadOnlySpan<ComponentEntry<T>> entries, int pageSize,
         bool compact = false) where T : unmanaged
     {
+        using var guard = Enter();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var column = new Column<T>(this, name, columns.Count, pageSize, compact);
         long version = entries.IsEmpty ? Version : checked(Version + 1);
@@ -231,6 +294,7 @@ public sealed class World
     /// <summary>在空闲编号处创建不含任何列的实体。代数耗尽时拒绝复用。</summary>
     public Entity Create(int id)
     {
+        using var guard = Enter();
         if ((uint)id >= (uint)Capacity) throw new ArgumentOutOfRangeException(nameof(id));
         if (IsOccupied(id)) throw new InvalidOperationException("该编号已被占用。");
         long version = checked(Version + 1);
@@ -256,7 +320,11 @@ public sealed class World
         IsOccupied(entity.Id) && GenerationAt(entity.Id) == entity.Generation;
 
     /// <summary>检查实体是否属于本世界且仍处于当前代。</summary>
-    public bool IsAlive(Entity entity) => entity.Identity == Identity && IsCurrent(entity);
+    public bool IsAlive(Entity entity)
+    {
+        using var guard = Enter();
+        return entity.Identity == Identity && IsCurrent(entity);
+    }
 
     private void RequireAlive(Entity entity)
     {
@@ -267,6 +335,7 @@ public sealed class World
     /// <summary>销毁当前实体并移除其所有列成员。</summary>
     public void Destroy(Entity entity)
     {
+        using var guard = Enter();
         RequireAlive(entity);
         long version = checked(Version + 1);
         foreach (var column in columns)
@@ -277,14 +346,15 @@ public sealed class World
     }
 
     /// <summary>
-    /// 仅供单写者读取当前组件值的副本，不推进世界版本。实体不属于本世界、代际失效或缺少该组件时
-    /// 返回 false 并输出默认值。列为空或属于其他世界时抛出参数异常。并发读者应使用快照。
+    /// 读取当前组件值的副本，不推进世界版本。实体不属于本世界、代际失效或缺少该组件时
+    /// 返回 false 并输出默认值。列为空或属于其他世界时抛出参数异常。
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGet<T>(Entity entity, Column<T> column, out T value) where T : unmanaged
     {
+        using var guard = Enter();
         RequireColumn(column);
-        if (IsAlive(entity) && column.Contains(entity.Id))
+        if (entity.Identity == Identity && IsCurrent(entity) && column.Contains(entity.Id))
         {
             value = column.ReadValue(entity.Id);
             return true;
@@ -294,7 +364,7 @@ public sealed class World
     }
 
     /// <summary>
-    /// 单写者按编号更新当前占用者的已有组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
+    /// 按编号更新当前占用者的已有组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
     /// 需要验证代际时应通过 Entity 调用 TryGet 和 Set。
     /// 列为空或不属于本世界时抛出参数异常。编号越界、空闲或缺少组件时返回 false，不调用变换。
     /// 成功时即使结果相同也推进一次版本。变换抛错时不写回，若变换返回时世界版本已改变，
@@ -304,6 +374,7 @@ public sealed class World
     public bool TryUpdateCurrent<T, TUpdate>(int id, Column<T> column, TUpdate update)
         where T : unmanaged where TUpdate : struct, IComponentUpdate<T>
     {
+        using var guard = Enter();
         RequireColumn(column);
         if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
         long before = Version;
@@ -319,19 +390,21 @@ public sealed class World
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set<T>(Entity entity, Column<T> column, T value) where T : unmanaged
     {
+        using var guard = Enter();
         RequireAlive(entity);
         RequireColumn(column);
         SetCore(entity.Id, column, value);
     }
 
     /// <summary>
-    /// 仅供单写者按当前编号添加或覆盖组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
+    /// 按当前编号添加或覆盖组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
     /// 需要验证代际时应使用带 Entity 的 Set。列为空或属于其他世界时抛出参数异常。
     /// 编号越界或空闲时返回 false，版本不变。成功时即使值相同也推进一次版本。
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TrySetCurrent<T>(int id, Column<T> column, T value) where T : unmanaged
     {
+        using var guard = Enter();
         RequireColumn(column);
         if ((uint)id >= (uint)Capacity || (liveCount != Capacity && !IsOccupied(id))) return false;
         SetCore(id, column, value);
@@ -349,16 +422,23 @@ public sealed class World
     /// <summary>移除指定列成员。成员本来就不存在时返回 false，版本不变。</summary>
     public bool Remove<T>(Entity entity, Column<T> column) where T : unmanaged
     {
+        using var guard = Enter();
         RequireAlive(entity);
-        return TryRemoveCurrent(entity.Id, column);
+        return RemoveCore(entity.Id, column);
     }
 
     /// <summary>
-    /// 单写者按编号移除当前占用者的组件，不检查代际。禁止用于延迟命令或跨帧旧编号，
+    /// 按编号移除当前占用者的组件，不检查代际。禁止用于延迟命令或跨帧旧编号，
     /// 需要验证代际时应使用带 Entity 的 Remove。列为空或属于其他世界时抛出参数异常。
     /// 编号越界、空闲或缺少组件时返回 false，版本不变。成功时世界版本递增一次。
     /// </summary>
     public bool TryRemoveCurrent<T>(int id, Column<T> column) where T : unmanaged
+    {
+        using var guard = Enter();
+        return RemoveCore(id, column);
+    }
+
+    private bool RemoveCore<T>(int id, Column<T> column) where T : unmanaged
     {
         RequireColumn(column);
         if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
@@ -385,7 +465,7 @@ public sealed class World
                 runBlock = block;
             }
         }
-        Version = version;
+        Volatile.Write(ref publishedVersion, version);
     }
 
     // 成功时返回去重后严格升序的候选块，具体查询仍按列版本判断相关性。历史不完整或空间不足时由调用方全扫。
@@ -455,6 +535,7 @@ public sealed class World
     /// <summary>开始查询，要求实体具有全部指定列。</summary>
     public Selection Select(params Column[] required)
     {
+        using var guard = Enter();
         ValidateColumns(required);
         return new Selection(this, (Column[])required.Clone());
     }
@@ -462,6 +543,7 @@ public sealed class World
     /// <summary>为常驻位图创建调用者持有的交集缓存，使用完毕后由调用者释放。</summary>
     public IntersectionCache Cache(params Column[] columns)
     {
+        using var guard = Enter();
         ValidateColumns(columns);
         if (!PersistentBitmaps) throw new NotSupportedException("交集缓存需要常驻位图。");
         return new IntersectionCache(this, (Column[])columns.Clone());

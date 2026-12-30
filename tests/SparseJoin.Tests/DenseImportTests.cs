@@ -107,7 +107,7 @@ internal static class DenseImportTests
         }, 64);
         Check(next == w.Capacity && w.Version == w.Capacity + 3);
         var selection = w.Select(dense, paged, initialized);
-        var ordinary = selection.Build();
+        var ordinary = selection.Build(new() { ShareGenerationVectors = false });
         var snapshot = ordinary.Refresh();
         Check(ordinary.LastRefresh.ColumnsCopied == 9 && snapshot.Count == w.Capacity);
         Check(!snapshot.GetBlock(0).Generations.Overlaps(snapshot.GetBlock(1).Generations));

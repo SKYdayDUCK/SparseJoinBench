@@ -19,7 +19,7 @@ public sealed partial class Snapshot
 {
     /// <summary>
     /// 每块调用一次 compute，含空块。并行时回调须线程安全，求和按 64 位回绕。
-    /// maxWorkers 为零时取逻辑处理器数且不超过 16；仅 Auto 使用 minRowsPerWorker。
+    /// maxWorkers 为零时取逻辑处理器数且不超过 8。仅 Auto 使用 minRowsPerWorker。
     /// </summary>
     public long Sum(Func<Block, long> compute, ExecutionMode mode = ExecutionMode.Auto,
         int maxWorkers = 0, int minRowsPerWorker = 65536)
@@ -28,7 +28,7 @@ public sealed partial class Snapshot
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (maxWorkers < 0) throw new ArgumentOutOfRangeException(nameof(maxWorkers));
         if (minRowsPerWorker < 1) throw new ArgumentOutOfRangeException(nameof(minRowsPerWorker));
-        int workers = maxWorkers == 0 ? Math.Min(16, Environment.ProcessorCount) : maxWorkers;
+        int workers = maxWorkers == 0 ? Math.Min(8, Environment.ProcessorCount) : maxWorkers;
         workers = Math.Min(workers, blocks.Length);
         if (mode == ExecutionMode.Auto) workers = Math.Min(workers, Count / minRowsPerWorker);
         return mode == ExecutionMode.Serial || workers < 2

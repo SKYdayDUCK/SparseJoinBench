@@ -12,7 +12,23 @@ bool kernel = trace && args[8] == "kernel" && profile is "setcurrent" or "runids
 bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
     ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
      (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
-if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
+bool four = args.Length > 0 && args[0] == "four";
+bool standard = false;
+if (four)
+{
+    if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "trace") ||
+        args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8"))
+        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8> [trace]");
+    if (Environment.ProcessorCount != 4)
+        throw new InvalidOperationException($"four 要求恰好 4 个可见处理器，实际为 {Environment.ProcessorCount}。");
+    standard = args[1] is "default" or "serial";
+    workerCount = standard ? (args[1] == "serial" ? 1 : 4) : args[1][^1] - '0';
+    blockSize = standard ? 1024 : 256;
+    profile = standard ? "direct" : "runids";
+    trace = args.Length == 3;
+    cold = true;
+}
+else if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
     (trace && args[8] != "trace" && !scheduling && !kernel) ||
     (profile != null && (args[1] != "256" || (!scheduling && (args[4] is not ("8" or "16") || args[5] != "timed")) ||
         profile is not ("entries" or "span" or "direct" or "paged" or "share" or "vectors" or
@@ -28,7 +44,7 @@ if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
     throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update] 或 Mutation full 256 update reuse <8|16> timed cold <profile> [trace|kernel 仅限 setcurrent、runids] 或 Mutation full 256 update reuse <4|6|8|16 timed 或 16 park|adaptive|short|split> cold genpages schedule");
 bool live = args.Length >= 3 && args[2] == "live";
-bool update = extended && args[2] == "update";
+bool update = four || (extended && args[2] == "update");
 string wait = extended ? args[5] : "timed";
 var waitMode = wait switch
 {
@@ -36,7 +52,7 @@ var waitMode = wait switch
     "adaptive" => WorkerWaitMode.Adaptive,
     _ => WorkerWaitMode.Timed
 };
-string engine = args[0] == "full" ? "Full" : "Delta";
+string engine = four || args[0] == "full" ? "Full" : "Delta";
 
 const int size = 1 << 20;
 bool setCurrent = profile is "setcurrent" or "rangeids" or "runids";
@@ -46,10 +62,10 @@ bool range = overlap || profile is "range" or "nocow" or "novector";
 bool removeCurrent = range || profile is "remove" or "directremove";
 long allocatedBefore = trace ? GC.GetAllocatedBytesForCurrentThread() : 0;
 long origin = GetTimestamp();
-using var workers = wait == "split"
+using var workers = standard ? null : wait == "split"
     ? new SnapshotWorkers(workerCount, WorkerWaitMode.Timed, 32, WorkerWaitMode.Timed, 500)
     : new SnapshotWorkers(workerCount, waitMode, wait == "short" ? 32 : 500);
-Task? preparation = overlap ? Task.Run(() => workers.Prepare(workerCount)) : null;
+Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
 World world;
 Column<int> x, y, z;
 Query query;
@@ -58,13 +74,16 @@ long importing = GetTimestamp();
 long imported, built;
 try
 {
-    world = pageGenerations
-        ? World.CreateDense(size, blockSize, pageGenerations: true)
-        : World.CreateDense(size, blockSize);
+    if (standard) world = World.CreateDense(size);
+    else if (four && args[1] != "safe4")
+        world = World.CreateDense(size, blockSize, true, WorldConcurrency.SingleWriter);
+    else world = pageGenerations
+            ? World.CreateDense(size, blockSize, pageGenerations: true)
+            : World.CreateDense(size, blockSize);
     (x, y, z) = Import(world, profile);
     imported = GetTimestamp();
     var selection = world.Select(x, y, z);
-    query = args.Length >= 4 ? selection.Build(new QueryOptions
+    query = args.Length >= 4 || (four && !standard) ? selection.Build(new QueryOptions
     {
         ReusePreviousLayout = true,
         IdStorage = profile switch
@@ -88,12 +107,17 @@ finally
 int copied = query.LastRefresh.ColumnsCopied;
 Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
 var delta = engine == "Delta" ? new IncrementalSum(compute) : null;
-long Read() => delta == null ? workers.Sum(snapshot, compute, 8192) : delta.Sum(snapshot, workers, 8192);
+long Read()
+{
+    if (workers == null)
+        return workerCount == 1 ? snapshot.Sum(compute, ExecutionMode.Serial) : snapshot.Sum(compute);
+    return delta == null ? workers.Sum(snapshot, compute, 8192) : delta.Sum(snapshot, workers, 8192);
+}
 if (!cold) Read();
 
 int[] batches = [1, 8, 64];
 var samples = new (long Write, long Refresh, long Read, int Hits, long Checksum)[16, batches.Length];
-int started = workers.StartedWorkers;
+int started = workers?.StartedWorkers ?? 0;
 long allocated = trace ? GC.GetAllocatedBytesForCurrentThread() - allocatedBefore : 0;
 long ready = GetTimestamp(), first = 0;
 for (int step = 0; step < 16; step++)
@@ -129,13 +153,13 @@ for (int step = 0; step < 16; step++)
             }
         }
     }
-    else if (phase == 2 && removeCurrent)
+    else if (phase == 2 && (four || removeCurrent))
     {
         for (int i = 0; i < 32; i++)
             if (!world.TryRemoveCurrent(512 + 32768 * i, z))
                 throw new InvalidOperationException("待删除的 Z 缺失。");
     }
-    else if (phase == 3 && setCurrent)
+    else if (phase == 3 && (four || setCurrent))
     {
         for (int i = 0; i < 32; i++)
         {
@@ -177,6 +201,7 @@ for (int step = 0; step < 16; step++)
 
 static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Frequency);
 if (scheduling) profile = $"genpages-{workerCount}-{wait}";
+if (four) profile = args[1];
 if (trace)
 {
     string tag = kernel ? (System.Runtime.Intrinsics.X86.Avx512F.IsSupported ? "Trace512" : "TraceFallback") : "Trace";

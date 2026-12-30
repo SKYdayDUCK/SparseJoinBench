@@ -97,10 +97,15 @@ internal sealed class RowIndex
         {
             var current = Volatile.Read(ref ids);
             if (current != null) return current;
-            var expanded = new int[Count];
-            for (int i = 0; i < expanded.Length; i++) expanded[i] = Start + i;
-            // 并发首次读取只发布一个完整数组，布局仍按隐式编号处理。
-            return Interlocked.CompareExchange(ref ids, expanded, null) ?? expanded;
+            // RowIndex 仅在程序集内部使用，实例不对外暴露。锁内不获取世界锁，也不调用回调。
+            lock (this)
+            {
+                if (ids != null) return ids;
+                var expanded = new int[Count];
+                for (int i = 0; i < expanded.Length; i++) expanded[i] = Start + i;
+                Volatile.Write(ref ids, expanded);
+                return expanded;
+            }
         }
     }
 
@@ -183,7 +188,7 @@ public sealed class Block
 
     /// <summary>本块的匹配行数，可能为零。</summary>
     public int Count => Rows.Count;
-    /// <summary>匹配实体的绝对 ID。隐式区间首次读取时分配并缓存该区间的 ID 数组，耗时与行数成正比。</summary>
+    /// <summary>匹配实体的绝对 ID。隐式区间首次读取时按行数线性展开，并发首读只分配并缓存一个数组，后续读取无需加锁。</summary>
     public ReadOnlySpan<int> Ids => Rows.Ids;
     /// <summary>与每行 ID 对应的快照代际。</summary>
     public ReadOnlySpan<uint> Generations => Rows.Generations;

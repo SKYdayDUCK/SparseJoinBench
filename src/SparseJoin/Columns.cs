@@ -101,6 +101,7 @@ public sealed class Column<T> : Column where T : unmanaged
     private readonly Page[]? pages;
     private readonly T[]?[]? compact;
     private readonly int shift, mask;
+    private long allocatedValueBytes, copyOnWriteCount;
 
     private struct Page
     {
@@ -110,10 +111,18 @@ public sealed class Column<T> : Column where T : unmanaged
     }
 
     /// <summary>源列已分配值槽的字节数，不含页目录、成员表、对象头和快照。尾页按实际容量计。</summary>
-    public long AllocatedValueBytes { get; private set; }
+    public long AllocatedValueBytes
+    {
+        get => Volatile.Read(ref allocatedValueBytes);
+        private set => Volatile.Write(ref allocatedValueBytes, value);
+    }
 
-    /// <summary>仅供单写者读取。累计因写入共享页而实际复制的页数，释放页后不扣减。</summary>
-    public long CopyOnWriteCount { get; private set; }
+    /// <summary>累计因写入共享页而实际复制的页数，释放页后不扣减。</summary>
+    public long CopyOnWriteCount
+    {
+        get => Volatile.Read(ref copyOnWriteCount);
+        private set => Volatile.Write(ref copyOnWriteCount, value);
+    }
 
     internal Column(World world, string name, int slot, int pageSize, bool compactStorage) : base(world, name, slot)
     {
