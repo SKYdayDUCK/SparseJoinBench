@@ -6,6 +6,7 @@ internal static class MatchCounterTests
     {
         Filters(true);
         Filters(false);
+        foreach (int columns in new[] { 3, 5, 10 }) TransientMasks(columns);
         CacheLifetime();
     }
 
@@ -48,6 +49,51 @@ internal static class MatchCounterTests
         counter.Clear();
         Expect(counter, 1, 3);
         Expect(second, 1, 1);
+    }
+
+    private static void TransientMasks(int columns)
+    {
+        const int width = 192, size = 3 * width + 73;
+        var world = new World(size, width, persistentBitmaps: false);
+        var required = Enumerable.Range(0, columns).Select(i => world.Register<int>($"列{i}")).ToArray();
+        var a = world.Register<int>("可选甲");
+        var b = world.Register<int>("可选乙");
+        var skip = world.Register<int>("排除");
+        var all = new List<int>();
+        var filtered = new List<int>();
+        for (int id = 0; id < size; id++)
+        {
+            var e = world.Create(id);
+            if (id / width == 1) continue;
+            bool matches = true;
+            for (int j = 0; j < columns; j++)
+            {
+                if (id % 23 == j) matches = false;
+                else world.Set(e, required[j], id);
+            }
+            if (id % 2 == 0) world.Set(e, a, 1);
+            if (id % 3 == 0) world.Set(e, b, 1);
+            if (id % 7 == 0) world.Set(e, skip, 1);
+            if (!matches) continue;
+            all.Add(id);
+            if ((id % 2 == 0 || id % 3 == 0) && id % 7 != 0) filtered.Add(id);
+        }
+
+        // 满字、间隔空块和仅剩 73 行的末块依次复用同一个工作区。
+        void Verify(Selection selection, List<int> expected)
+        {
+            foreach (bool simd in new[] { false, true })
+            {
+                Expect(selection.BuildCounter(simd), expected.Count, 4);
+                var query = selection.Project(required[0]).Build(new() { Simd = simd });
+                var snapshot = query.Refresh();
+                var ids = Enumerable.Range(0, snapshot.BlockCount).SelectMany(i => snapshot.GetBlock(i).Ids.ToArray());
+                if (query.CountMatches() != expected.Count || !ids.SequenceEqual(expected))
+                    throw new InvalidOperationException($"非常驻位图结果错误：列数 {columns}，SIMD {simd}");
+            }
+        }
+        Verify(world.Select(required), all);
+        Verify(world.Select(required).Any(a, b).Exclude(skip), filtered);
     }
 
     private static void CacheLifetime()

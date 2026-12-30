@@ -376,6 +376,29 @@ public sealed class World
     {
         using var guard = Enter();
         RequireColumn(column);
+        return UpdateCore(id, column, update);
+    }
+
+    /// <summary>
+    /// 按输入顺序逐项更新当前占用者的已有组件，返回成功次数。重复编号依次生效，越界、空闲或缺少组件时跳过。
+    /// 每项按值传入变换，成功即推进一次版本。回调抛错或重入修改世界时停止，保留已完成的写入。
+    /// 同步模式下全程持锁。调用期间不得更改 ids。不检查代际，禁止用于延迟命令。
+    /// </summary>
+    public int UpdateManyCurrent<T, TUpdate>(Column<T> column, ReadOnlySpan<int> ids, TUpdate update)
+        where T : unmanaged where TUpdate : struct, IComponentUpdate<T>
+    {
+        using var guard = Enter();
+        RequireColumn(column);
+        int count = 0;
+        foreach (int id in ids)
+            if (UpdateCore(id, column, update)) count++;
+        return count;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool UpdateCore<T, TUpdate>(int id, Column<T> column, TUpdate update)
+        where T : unmanaged where TUpdate : struct, IComponentUpdate<T>
+    {
         if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
         long before = Version;
         long version = checked(before + 1);
@@ -406,6 +429,26 @@ public sealed class World
     {
         using var guard = Enter();
         RequireColumn(column);
+        return SetCurrentCore(id, column, value);
+    }
+
+    /// <summary>
+    /// 按输入顺序为当前占用者添加或覆盖组件，返回成功次数。越界或空闲时跳过，重复编号及同值写入均逐次推进版本。
+    /// 同步模式下全程持锁，异常保留已完成的写入。调用期间不得更改 entries。不检查代际，禁止用于延迟命令。
+    /// </summary>
+    public int SetManyCurrent<T>(Column<T> column, ReadOnlySpan<ComponentEntry<T>> entries) where T : unmanaged
+    {
+        using var guard = Enter();
+        RequireColumn(column);
+        int count = 0;
+        foreach (ref readonly var entry in entries)
+            if (SetCurrentCore(entry.Id, column, entry.Value)) count++;
+        return count;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool SetCurrentCore<T>(int id, Column<T> column, T value) where T : unmanaged
+    {
         if ((uint)id >= (uint)Capacity || (liveCount != Capacity && !IsOccupied(id))) return false;
         SetCore(id, column, value);
         return true;
@@ -424,6 +467,7 @@ public sealed class World
     {
         using var guard = Enter();
         RequireAlive(entity);
+        RequireColumn(column);
         return RemoveCore(entity.Id, column);
     }
 
@@ -435,12 +479,26 @@ public sealed class World
     public bool TryRemoveCurrent<T>(int id, Column<T> column) where T : unmanaged
     {
         using var guard = Enter();
+        RequireColumn(column);
         return RemoveCore(id, column);
+    }
+
+    /// <summary>
+    /// 按输入顺序移除当前占用者的组件，返回成功次数。越界、空闲、缺少组件及重复移除时跳过，每次成功推进一次版本。
+    /// 同步模式下全程持锁，异常保留已完成的写入。调用期间不得更改 ids。不检查代际，禁止用于延迟命令。
+    /// </summary>
+    public int RemoveManyCurrent<T>(Column<T> column, ReadOnlySpan<int> ids) where T : unmanaged
+    {
+        using var guard = Enter();
+        RequireColumn(column);
+        int count = 0;
+        foreach (int id in ids)
+            if (RemoveCore(id, column)) count++;
+        return count;
     }
 
     private bool RemoveCore<T>(int id, Column<T> column) where T : unmanaged
     {
-        RequireColumn(column);
         if ((uint)id >= (uint)Capacity || !column.Contains(id)) return false;
         long version = checked(Version + 1);
         int block = column.RemoveMember(id, version);

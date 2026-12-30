@@ -216,6 +216,7 @@ public sealed class Query
                 ? BuildRows(i, previous?.Rows, saved.Block?.Rows) : previous.Rows;
             bool share = options.ShareColumns && previous?.Rows == rows;
             bool restored = saved.Block?.Rows == rows;
+            bool partialHistory = restored && rows.Count < Math.Min(world.BlockSize, world.Capacity - i * world.BlockSize);
             var columns = new Array[projected.Length];
             for (int j = 0; j < projected.Length; j++)
             {
@@ -226,6 +227,8 @@ public sealed class Query
                     columns[j] = saved.Block!.ColumnAt(j);
                 else if (options.ShareSourcePages && projected[j].SharePage(rows) is { } page)
                     columns[j] = page;
+                else if (partialHistory && projected[j].MatchesPaged(rows, saved.Block!.ColumnAt(j)))
+                    columns[j] = saved.Block!.ColumnAt(j);
                 else
                 {
                     columns[j] = projected[j].Copy(rows);

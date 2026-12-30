@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace SparseJoin;
 
@@ -75,15 +76,29 @@ public abstract class Column
         Array.Fill(ValueStamps, version);
     }
 
-    internal ReadOnlySpan<ulong> Words(int block, ulong[] scratch)
+    internal ReadOnlySpan<ulong> Words(int block, ulong[] scratch, bool simd = false)
     {
         int size = World.BlockSize;
         if (bitmap != null) return bitmap.AsSpan(block * (size / 64), size / 64);
 
-        Array.Clear(scratch);
         int offset = block * size;
         int count = Math.Min(size, World.Capacity - offset);
-        for (int i = 0; i < count; i++)
+        int i = 0;
+        if (simd && Vector256.IsHardwareAccelerated)
+        {
+            ref byte first = ref MemoryMarshal.GetReference(MemoryMarshal.AsBytes(membership!.AsSpan(offset, count)));
+            for (; i <= count - 64; i += 64)
+            {
+                var lo = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var hi = Vector256.LoadUnsafe(ref first, (nuint)(i + 32));
+                uint lowZeros = Vector256.Equals(lo, Vector256<byte>.Zero).ExtractMostSignificantBits();
+                uint highZeros = Vector256.Equals(hi, Vector256<byte>.Zero).ExtractMostSignificantBits();
+                scratch[i >> 6] = ~(lowZeros | ((ulong)highZeros << 32));
+            }
+        }
+        // scratch 在列与块间复用，尾字高位和后续填充字不能残留上一次的成员。
+        scratch.AsSpan(i >> 6).Clear();
+        for (; i < count; i++)
             if (membership![offset + i]) scratch[i >> 6] |= 1UL << (i & 63);
         return scratch;
     }
@@ -91,6 +106,7 @@ public abstract class Column
     internal abstract int RemoveMember(int id, long version);
     internal abstract Array? SharePage(RowIndex rows);
     internal abstract bool MatchesDense(RowIndex rows, Array previous);
+    internal abstract bool MatchesPaged(RowIndex rows, Array previous);
     internal abstract Array Copy(RowIndex rows);
 }
 
@@ -321,6 +337,48 @@ public sealed class Column<T> : Column where T : unmanaged
         return true;
     }
 
+    // 一个逻辑连续段仍可能跨越多个源页，末页按实际长度截断。
+    private ReadOnlySpan<T> PageRun(RowIndex rows, int row, int split)
+    {
+        int id = rows.IdAt(row);
+        var page = pages![id >> shift].Values!;
+        int offset = id & mask;
+        int end = row < split ? split : rows.Count;
+        return page.AsSpan(offset, Math.Min(page.Length - offset, end - row));
+    }
+
+    internal override bool MatchesPaged(RowIndex rows, Array previous)
+    {
+        if (pages == null || rows.Count == 0 || (long)rows.Count * Unsafe.SizeOf<T>() > int.MaxValue) return false;
+        int split = rows.FirstRunLength();
+        if (split < 0) return false;
+        var values = (T[])previous;
+        for (int row = 0; row < rows.Count;)
+        {
+            var run = PageRun(rows, row, split);
+            if (!MemoryMarshal.AsBytes(run).SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan(row, run.Length))))
+                return false;
+            row += run.Length;
+        }
+        return true;
+    }
+
+    private bool TryCopyPages(RowIndex rows, T[] values)
+    {
+        int first = rows.IdAt(0);
+        if ((first >> shift) == (rows.IdAt(rows.Count - 1) >> shift))
+            return TryCopyRuns(pages![first >> shift].Values!, first & mask, rows, values);
+        int split = rows.FirstRunLength();
+        if (split < 0) return false;
+        for (int row = 0; row < rows.Count;)
+        {
+            var run = PageRun(rows, row, split);
+            run.CopyTo(values.AsSpan(row));
+            row += run.Length;
+        }
+        return true;
+    }
+
     internal override Array Copy(RowIndex rows)
     {
         if (rows.Count == 0) return Array.Empty<T>();
@@ -340,30 +398,12 @@ public sealed class Column<T> : Column where T : unmanaged
                 values[i] = compact[id >> 6]![Rank(bitmap![id >> 6], id)];
             }
         }
-        else if (rows.IsImplicit)
-        {
-            int copied = 0;
-            while (copied < values.Length)
-            {
-                int id = rows.IdAt(copied);
-                var page = pages![id >> shift].Values!;
-                int offset = id & mask;
-                int end = copied < rows.Gap ? rows.Gap : rows.Count;
-                int count = Math.Min(page.Length - offset, end - copied);
-                page.AsSpan(offset, count).CopyTo(values.AsSpan(copied));
-                copied += count;
-            }
-        }
         else
         {
-            var ids = rows.Ids;
-            // ID 严格递增，首尾同页即可用页内偏移分段复制。
-            if ((ids[0] >> shift) == (ids[^1] >> shift) &&
-                TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, rows, values))
-                return values;
-            for (int i = 0; i < ids.Length; i++)
+            if (TryCopyPages(rows, values)) return values;
+            for (int i = 0; i < rows.Count; i++)
             {
-                int id = ids[i];
+                int id = rows.IdAt(i);
                 values[i] = pages![id >> shift].Values![id & mask];
             }
         }

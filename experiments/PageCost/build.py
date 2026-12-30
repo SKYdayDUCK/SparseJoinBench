@@ -23,10 +23,7 @@ EQUAL = """            // 删除成员保留原槽字节。按原值恢复时只
                 return;
             }
 """
-GAP = """            // ID 严格递增，首尾同页即可用页内偏移分段复制。
-            if ((ids[0] >> shift) == (ids[^1] >> shift) &&
-                TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, ids, values))
-                return values;
+GAP = """            if (TryCopyPages(rows, values)) return values;
 """
 
 

@@ -81,6 +81,7 @@ def reference(size, shape):
 def compute(config, execute):
     raw = [RAW]
     samples = {}
+    legacy = "groups" not in config
     for run, plan in enumerate(config["order"], 1):
         for order, (mode, size, shape) in enumerate(plan, 1):
             hits, checksum, id_sum, lookup = reference(size, shape)
@@ -93,12 +94,20 @@ def compute(config, execute):
             if min(*metrics, lookup_ns) < 0 or row != list(map(str, expected)):
                 raise ValueError(f"{run}/{order}/{mode}/{size}/{shape} 顺序、CPU、计量或校验和错误：{row}")
             implicit = shape == "full" or (mode != "contiguous" and shape in ("center", "vary"))
+            # 首次刷新必复制三列。首版仅满块共享代次，三组实验还允许单缺口共享。
+            shared = implicit and mode != "unshared" and (shape == "full" or not legacy)
+            generations = hits // (size // config["block_size"]) if shared else hits
+            minimum = 4 * (3 * hits + generations)
+            if not implicit:
+                # 显式编号另存每行 ID，当前两种非连续布局均使用位图和字前缀。
+                minimum += 4 * hits + 12 * (size // 64)
+            if metrics[1] < minimum:
+                raise ValueError(f"{run}/{order}/{mode}/{size}/{shape} 刷新分配不足，至少应有 {minimum} 字节")
             if implicit and metrics[4] < hits * 4:
                 raise ValueError(f"{run}/{order}/{mode}/{size}/{shape} 首次读取 Ids 分配不足，至少应有 {hits * 4} 字节")
             raw.append([run, order, *expected])
             samples[run, mode, size, shape] = [*metrics, lookup_ns, metrics[1] + metrics[4]]
 
-    legacy = "groups" not in config
     summary = [SUMMARY if legacy else PAIRS]
     modes = ("contiguous", "single") if legacy else MODES
     for size, shape in SCENARIOS:

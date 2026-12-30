@@ -87,18 +87,30 @@ def collect(out, engines, order, external, execute):
         for run, sequence in enumerate(order, 1):
             for position, engine in enumerate(sequence, 1):
                 print(f"{run}/{len(order)} {engine}", flush=True)
-                output, wall, cpu, peak = execute(engine)
+                output, wall, cpu, peak, *startup = execute(engine)
                 key = [run, position, engine]
                 if not (0 < wall < math.inf and 0 <= cpu < math.inf and peak > 0):
                     raise ValueError(f"{key} 进程指标无效")
                 processes.writerow([*key, wall, cpu, peak])
                 samples = {}
                 name = engine if engine in external else "Full"
+                elapsed = 0
                 for row, reads, times in mutation.validate(output, name, expected):
                     raw.writerow([*key, *row])
                     step = row[0]
+                    # 每步最后一批的累计值已含一次写入、一次刷新和全部三批读取。
+                    if row[1] == mutation.BATCHES[-1]:
+                        elapsed += times[3]
+                    if step == 0 and reads == 1:
+                        first_batch = times[3]
                     if step >= 4:
                         samples.setdefault((engine, mutation.EVENTS[step % 4], reads), []).append(times)
+                if startup:
+                    ready, first = startup
+                    elapsed += max(ready, first - first_batch)
+                # 80 段计时，另有可选的就绪段。给每段和墙钟各留一个 100 ns 时钟刻度。
+                if elapsed > wall * 1e6 + (82 if startup else 81) * 100:
+                    raise ValueError(f"{key} 分段耗时 {elapsed} ns 超出进程墙钟 {wall} ms")
                 for point, values in samples.items():
                     if len(values) != 3:
                         raise ValueError(f"{point} 稳态循环不全")

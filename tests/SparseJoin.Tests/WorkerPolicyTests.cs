@@ -20,6 +20,14 @@ internal static class WorkerPolicyTests
         world.Set(world.GetEntity(192), column, -5);
         var changed = query.Refresh();
         CheckHost(snapshot);
+        Task.Factory.StartNew(() =>
+        {
+            Check(!Thread.CurrentThread.IsThreadPoolThread);
+            using var pool = new SnapshotWorkers(4, WorkerWaitMode.Park);
+            InterruptWait(pool, snapshot, snapshot.GetBlock(0), new ArithmeticException());
+            Check(pool.Sum(snapshot, b => b.Count, 1) == snapshot.Count);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            .WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         foreach (bool assist in new[] { false, true })
             Task.Run(() => CheckPrepare(snapshot, assist)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         void Verify(SnapshotWorkers pool)
@@ -235,18 +243,19 @@ internal static class WorkerPolicyTests
         Reject<ObjectDisposedException>(() => pool.Sum(before, Compute, 1));
     }
 
-    private static void InterruptWait(SnapshotWorkers pool, Snapshot snapshot, Block first)
+    private static void InterruptWait(SnapshotWorkers pool, Snapshot snapshot, Block first, Exception? failure = null)
     {
         using var claimed = new ManualResetEventSlim();
-        int interrupted = 0, returned = 0;
+        ThreadInterruptedException? interrupted = null;
+        int returned = 0;
         var blocks = Enumerable.Range(0, snapshot.BlockCount).Select(snapshot.GetBlock).ToArray();
         var completed = new int[blocks.Length];
         var submitter = Thread.CurrentThread;
         // 首次异常只证明中断已送达，尚不能证明提交者继续等待收尾。
         void OnThrow(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
         {
-            if (e.Exception is ThreadInterruptedException && Thread.CurrentThread == submitter)
-                Volatile.Write(ref interrupted, 1);
+            if (e.Exception is ThreadInterruptedException error && Thread.CurrentThread == submitter)
+                Interlocked.CompareExchange(ref interrupted, error, null);
         }
         AppDomain.CurrentDomain.FirstChanceException += OnThrow;
         try
@@ -258,7 +267,7 @@ internal static class WorkerPolicyTests
                     Check(Thread.CurrentThread != submitter);
                     claimed.Set();
                     Check(SpinWait.SpinUntil(() => Volatile.Read(ref returned) != 0 ||
-                        (Volatile.Read(ref interrupted) != 0 && submitter.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
+                        (Volatile.Read(ref interrupted) != null && submitter.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
                         TimeSpan.FromSeconds(5)));
                     Check(Volatile.Read(ref returned) == 0);
                     Reject<InvalidOperationException>(() => pool.Sum(snapshot, _ => 0));
@@ -271,13 +280,20 @@ internal static class WorkerPolicyTests
                     submitter.Interrupt();
                 }
                 Interlocked.Increment(ref completed[Array.IndexOf(blocks, b)]);
+                if (b == first && failure != null) throw failure;
                 return b.Count;
             }
-            Reject<ThreadInterruptedException>(() =>
+            void Submit()
             {
                 try { pool.Sum(snapshot, Compute, 1); }
                 finally { Volatile.Write(ref returned, 1); }
-            });
+            }
+            if (failure == null) Reject<ThreadInterruptedException>(Submit);
+            else
+            {
+                var errors = Reject<AggregateException>(Submit).InnerExceptions;
+                Check(errors.Count == 2 && ReferenceEquals(errors[0], interrupted) && ReferenceEquals(errors[1], failure));
+            }
             Check(completed.All(count => count == 1));
         }
         finally

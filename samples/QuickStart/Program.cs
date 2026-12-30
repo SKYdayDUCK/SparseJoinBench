@@ -25,7 +25,9 @@ using var shared = world.Cache(pos, vel, hp);
 var combatQuery = world.Select(pos, vel, hp, atk, def).Exclude(disabled).Project(pos, hp).Use(shared).Build();
 var movableQuery = world.Select(pos, vel, hp).Use(shared).Build();
 
-Console.WriteLine($"参战 {combatQuery.CountMatches()} 人，可移动 {movableQuery.CountMatches()} 人");
+int combatants = combatQuery.CountMatches(), movable = movableQuery.CountMatches();
+if (combatants != 1 || movable != 2) throw new InvalidOperationException("初始参战或可移动人数错误。");
+Console.WriteLine($"参战 {combatants} 人，可移动 {movable} 人");
 Console.WriteLine($"交集缓存命中 {shared.Hits} 块，首次计算 {shared.Misses} 块");
 
 // 对同一查询的连续快照复用未变化块的结果，回调只读取当前块。
@@ -46,8 +48,12 @@ world.WriteBatch(w =>
 var after = combatQuery.Capture();
 if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
     throw new InvalidOperationException("战士未进入战斗快照。");
+long currentHp = totalHp.Sum(after);
+if (before.Count != 1 || after.Count != 1 || oldHp.Current != 100 || newHp.Current != 65 ||
+    initialHp != 100 || currentHp != 65)
+    throw new InvalidOperationException("战斗快照中的人数或生命值错误。");
 Console.WriteLine($"战士生命值从 {oldHp.Current} 变为 {newHp.Current}");
-Console.WriteLine($"参战总生命值从 {initialHp} 变为 {totalHp.Sum(after)}");
+Console.WriteLine($"参战总生命值从 {initialHp} 变为 {currentHp}");
 
 for (int i = 0; i < after.BlockCount; i++)
 {
@@ -59,7 +65,10 @@ for (int i = 0; i < after.BlockCount; i++)
 }
 
 world.Remove(warrior, pos);
-Console.WriteLine($"移除战士位置后，参战 {combatQuery.Refresh().Count} 人，可移动 {movableQuery.CountMatches()} 人");
+combatants = combatQuery.Refresh().Count;
+movable = movableQuery.CountMatches();
+if (combatants != 0 || movable != 1) throw new InvalidOperationException("移除位置后参战或可移动人数错误。");
+Console.WriteLine($"移除战士位置后，参战 {combatants} 人，可移动 {movable} 人");
 
 readonly record struct Position(float X, float Y);
 readonly record struct Velocity(float Dx, float Dy);

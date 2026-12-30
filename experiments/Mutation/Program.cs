@@ -13,21 +13,29 @@ bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
     ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
      (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
 bool four = args.Length > 0 && args[0] == "four";
-bool preparedGap = four && args.Length >= 2 && args[1] == "preparedgap";
+string? mode = four && args.Length >= 2 ? args[1] : null;
+// 八组同步对照逐项累加配置，从最后一组向前列出每项生效的范围。
+bool batchWrites = mode is "batchblock" or "pageblock";
+bool fixedWorkers = batchWrites || mode == "fixedblock";
+bool history = fixedWorkers || mode == "historyblock";
+bool sharePages = history || mode == "shareblock";
+bool gapGenerationPages = sharePages || mode == "genblock";
+bool smallBlocks = gapGenerationPages || mode == "smallgap";
+bool singleGap = smallBlocks || mode == "preparedgap";
 bool autoWait = four && args.Length >= 2 && args[1] is
     "auto4" or "auto5" or "fixed4" or "fixed5" or "sleep4" or "sleep5" or "adapt4" or "adapt5";
 bool standard = false;
 if (four)
 {
     if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "trace") ||
-        !autoWait && !preparedGap && args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
+        !autoWait && !singleGap && args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
             "short4" or "short5" or "adaptive4" or "adaptive5" or "park4" or "park5"))
-        throw new ArgumentException("用法：Mutation four <default|preparedgap|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5|auto4|auto5|fixed4|fixed5|sleep4|sleep5|adapt4|adapt5> [trace]");
+        throw new ArgumentException("用法：Mutation four <default|preparedgap|smallgap|genblock|shareblock|historyblock|fixedblock|batchblock|pageblock|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5|auto4|auto5|fixed4|fixed5|sleep4|sleep5|adapt4|adapt5> [trace]");
     if (Environment.ProcessorCount != 4)
         throw new InvalidOperationException($"four 要求恰好 4 个可见处理器，实际为 {Environment.ProcessorCount}。");
-    standard = preparedGap || args[1] is "default" or "serial";
+    standard = singleGap || args[1] is "default" or "serial";
     workerCount = standard ? (args[1] == "serial" ? 1 : 4) : args[1][^1] - '0';
-    blockSize = standard ? 1024 : 256;
+    blockSize = standard && !smallBlocks ? 1024 : 256;
     profile = standard ? "direct" : "runids";
     trace = args.Length == 3;
     cold = true;
@@ -74,17 +82,17 @@ bool overlap = pageGenerations || profile is "overlap" or "densex";
 bool range = overlap || profile is "range" or "nocow" or "novector";
 bool removeCurrent = range || profile is "remove" or "directremove";
 // 自动等待对照固定上限，只通过每分区最少行数控制每批实际分区数。
-int minRows = autoWait ? (workerCount == 4 ? 240000 : 200000) : 8192;
+int minRows = fixedWorkers ? 65536 : autoWait ? (workerCount == 4 ? 240000 : 200000) : 8192;
 long allocatedBefore = trace ? GC.GetAllocatedBytesForCurrentThread() : 0;
 long origin = GetTimestamp();
-using var workers = standard ? null : wait switch
+using var workers = standard && !fixedWorkers ? null : wait switch
 {
     "auto" => new SnapshotWorkers(5),
     "split" => new SnapshotWorkers(workerCount, WorkerWaitMode.Timed, 32, WorkerWaitMode.Timed, 500),
     _ => new SnapshotWorkers(autoWait ? 5 : workerCount, waitMode, wait == "short" ? 32 : 500)
 };
-Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
-if (preparedGap)
+Task? preparation = overlap || fixedWorkers ? Task.Run(() => workers!.Prepare(workerCount)) : null;
+if (singleGap && !fixedWorkers)
 {
     var warmup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     if (!ThreadPool.QueueUserWorkItem(static completion =>
@@ -111,16 +119,22 @@ long imported, built;
 Exception? loadError = null;
 try
 {
-    if (standard) world = World.CreateDense(size);
+    if (smallBlocks) world = World.CreateDense(size, blockSize, gapGenerationPages);
+    else if (standard) world = World.CreateDense(size);
     else if (four && args[1] != "safe4")
         world = World.CreateDense(size, blockSize, true, WorldConcurrency.SingleWriter);
     else world = pageGenerations
             ? World.CreateDense(size, blockSize, pageGenerations: true)
             : World.CreateDense(size, blockSize);
-    (x, y, z) = Import(world, profile);
+    (x, y, z) = Import(world, sharePages ? (mode == "pageblock" ? "paged" : "densex") : profile);
     imported = GetTimestamp();
     var selection = world.Select(x, y, z);
-    query = args.Length >= 4 || (four && !standard) ? selection.Build(new QueryOptions
+    query = singleGap ? selection.Build(new QueryOptions
+    {
+        IdStorage = IdStorageMode.SingleGap,
+        ShareSourcePages = sharePages,
+        ReusePreviousLayout = history
+    }) : args.Length >= 4 || (four && !standard) ? selection.Build(new QueryOptions
     {
         ReusePreviousLayout = true,
         IdStorage = profile switch
@@ -132,7 +146,7 @@ try
         ShareSourcePages = profile is "share" or "vectors" or "remove" || (range && profile != "nocow"),
         ShareGenerationVectors = profile is "vectors" or "remove" || (range && profile != "novector"),
         Lookup = range ? LookupMode.Adaptive : LookupMode.Rank
-    }) : preparedGap ? selection.Build(new QueryOptions { IdStorage = IdStorageMode.SingleGap }) : selection.Build();
+    }) : selection.Build();
     snapshot = query.Refresh();
     built = GetTimestamp();
 }
@@ -167,6 +181,8 @@ if (!cold) Read();
 int[] batches = [1, 8, 64];
 var samples = new (long Write, long Refresh, long Read, int Hits, long Checksum)[16, batches.Length];
 int started = workers?.StartedWorkers ?? 0;
+Span<int> ids = batchWrites ? stackalloc int[32] : default;
+Span<ComponentEntry<int>> entries = batchWrites ? stackalloc ComponentEntry<int>[32] : default;
 long allocated = trace ? GC.GetAllocatedBytesForCurrentThread() - allocatedBefore : 0;
 long ready = GetTimestamp(), first = 0;
 for (int step = 0; step < 16; step++)
@@ -174,7 +190,27 @@ for (int step = 0; step < 16; step++)
     int phase = step % 4;
     long start = GetTimestamp();
     // 每步内编号不重复，当前值与上一步快照值相同。按批选择，避免逐行切换读取方式。
-    if (phase < 2)
+    if (batchWrites)
+    {
+        int applied;
+        if (phase == 3)
+        {
+            for (int i = 0; i < 32; i++)
+            {
+                int id = 512 + 32768 * i;
+                entries[i] = new(id, id % 239 + 1);
+            }
+            applied = world.SetManyCurrent(z, entries);
+        }
+        else
+        {
+            int stride = phase == 0 ? 1 : 32768;
+            for (int i = 0; i < 32; i++) ids[i] = 512 + stride * i;
+            applied = phase == 2 ? world.RemoveManyCurrent(z, ids) : world.UpdateManyCurrent(x, ids, new Increment());
+        }
+        if (applied != 32) throw new InvalidOperationException($"批量写入应成功 32 次，实际为 {applied}。");
+    }
+    else if (phase < 2)
     {
         int stride = phase == 0 ? 1 : 32768;
         if (update)
@@ -249,8 +285,8 @@ for (int step = 0; step < 16; step++)
 }
 
 static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Frequency);
-if (autoWait && (started != workerCount - 1 || workers!.StartedWorkers != started))
-    throw new InvalidOperationException("自动等待对照的后台线程启动数不符。");
+if ((autoWait || fixedWorkers) && (started != workerCount - 1 || workers!.StartedWorkers != started))
+    throw new InvalidOperationException(autoWait ? "自动等待对照的后台线程启动数不符。" : "专用组的后台线程启动数不符。");
 if (scheduling) profile = $"genpages-{workerCount}-{wait}";
 if (four) profile = args[1];
 if (trace)

@@ -3,10 +3,15 @@ using SparseJoin;
 using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["implicit-smoke"])
+{
+    CheckImplicitCopy();
+    return 0;
+}
 if (args.Length != 1 || args[0] is not ("standard" or "nocow" or "novector" or "nohistory" or "smallpage"
     or "reuse" or "densex" or "densez"))
 {
-    Console.Error.WriteLine("用法：PageCost <standard|nocow|novector|nohistory|smallpage|reuse|densex|densez>");
+    Console.Error.WriteLine("用法：PageCost <standard|nocow|novector|nohistory|smallpage|reuse|densex|densez|implicit-smoke>");
     return 2;
 }
 
@@ -25,6 +30,7 @@ var z = Load("Z", 239, mode == "densez" ? 0 : pageSize);
 var query = world.Select(x, y, z).Build(new QueryOptions
 {
     Lookup = LookupMode.Adaptive,
+    IdStorage = IdStorageMode.Explicit,
     ShareSourcePages = mode != "nocow",
     ShareGenerationVectors = mode != "novector",
     ReusePreviousLayout = mode != "nohistory",
@@ -127,6 +133,27 @@ for (int step = 0; step < 8; step++)
 }
 foreach (string record in records) Console.WriteLine(record);
 return 0;
+
+static void CheckImplicitCopy()
+{
+    var data = Enumerable.Range(0, 331).ToArray();
+    var sample = World.CreateDense(data.Length, 256);
+    var aligned = sample.ImportDense<int>("同页", data, 256);
+    var small = sample.ImportDense<int>("跨页", data, 64);
+    sample.Remove(sample.GetEntity(0), aligned);
+    sample.Remove(sample.GetEntity(319), aligned);
+    var view = sample.Select(aligned, small).Build(new() { IdStorage = IdStorageMode.SingleGap }).Refresh();
+    for (int b = 0; b < view.BlockCount; b++)
+    {
+        var block = view.GetBlock(b);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var ids = block.Ids;
+        if (GC.GetAllocatedBytesForCurrentThread() - before < ids.Length * sizeof(int) ||
+            !ids.SequenceEqual(block.Read(aligned)) || !ids.SequenceEqual(block.Read(small)))
+            throw new InvalidDataException($"隐式编号提前展开或分页复制错误：{b}");
+    }
+    Console.WriteLine("隐式分页复制核验通过");
+}
 
 readonly struct Increment : IComponentUpdate<int>
 {

@@ -56,7 +56,7 @@ def report(out, config, execute):
             if ready + 2 < load + build or first + 3 < ready + first_batch or first > wall * 1e6:
                 raise ValueError(f"{name} 计时边界错误：{header}")
             writer.writerow([*next(positions), name, n, cpus, load, build, ready, first, allocated, copied, started])
-            return "\n".join(lines), wall, cpu, peak
+            return "\n".join(lines), wall, cpu, peak, ready, first
 
         preread.report(out, config, traced)
 

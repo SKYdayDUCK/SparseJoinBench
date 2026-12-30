@@ -35,7 +35,7 @@ public readonly struct BlockWork
     /// <summary>本批块的总匹配行数。部分块提交时按需遍历，建议每次调度只读取一次。</summary>
     public int RowCount => Count == 0 ? 0 : CountRows(snapshot, indices, Count);
 
-    /// <summary>提交者指定的每个工作分区最少匹配行数，不足一个分区时仍须处理全部工作项。</summary>
+    /// <summary>按总匹配行数估算分区数量的提示。按块划分时各分区行数可以不同，空块也须处理。</summary>
     public int MinRowsPerWorker { get; }
 
     /// <summary>执行一个工作项。索引从零开始且小于 Count，不是快照中的逻辑块号。</summary>
@@ -62,8 +62,8 @@ public readonly struct BlockWork
 }
 
 /// <summary>
-/// 使用 .NET Parallel.For 的同步执行器。线程池线程提交时直接在当前线程串行执行，
-/// 避免占用池线程同步等待同一线程池中的新任务。其他线程并行提交时，等待中断延迟到所有在途计算结束后抛出。
+/// 使用 .NET Parallel.For 的同步执行器。线程池线程或需要自定义等待通知的同步上下文提交时，
+/// 直接在当前线程串行执行。其他线程并行提交时，等待中断延迟到所有在途计算结束后抛出。
 /// </summary>
 public sealed class ParallelBlockExecutor : IBlockExecutor
 {
@@ -79,7 +79,9 @@ public sealed class ParallelBlockExecutor : IBlockExecutor
     /// <inheritdoc/>
     public void Execute(BlockWork work)
     {
-        int workers = Thread.CurrentThread.IsThreadPoolThread ? 1 : Math.Min(maxWorkers, work.Count);
+        // 自定义 Wait 可能抛错，使提交者在后台回调仍使用借用数组时提前退出。
+        int workers = Thread.CurrentThread.IsThreadPoolThread || SynchronizationContext.Current?.IsWaitNotificationRequired() == true
+            ? 1 : Math.Min(maxWorkers, work.Count);
         if (workers > 1) workers = Math.Min(workers, work.RowCount / work.MinRowsPerWorker);
         if (workers < 2)
         {

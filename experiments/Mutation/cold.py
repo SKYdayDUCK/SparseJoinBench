@@ -79,7 +79,7 @@ def report(out, config, execute):
             key = [*next(positions), engine]
             trace.writerow([*key, profile, n, cpus, load, build, ready, first, allocated, copied, started])
             intervals.writerow([*key, ready, first, write, refresh, read1, read8, read64, total1, total9, total73])
-            return "\n".join(lines), wall, cpu, peak
+            return "\n".join(lines), wall, cpu, peak, ready, first
 
         layout.collect(out, config["engines"], config["order"], (), traced)
     genpages.compare(out, config["engines"])

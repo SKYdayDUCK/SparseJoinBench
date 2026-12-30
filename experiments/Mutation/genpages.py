@@ -136,7 +136,7 @@ def report(out, config, execute):
                 raise ValueError(f"{engine} 启动计时边界错误：{header}")
             writer.writerow([*next(positions), engine, profile, n, cpus, load, build, ready, first,
                              allocated, copied, started, *([tag] if kernel else [])])
-            return "\n".join(lines), wall, cpu, peak
+            return "\n".join(lines), wall, cpu, peak, ready, first
 
         layout.collect(out, config["engines"], config["order"], (), traced)
     compare(out, config["engines"])

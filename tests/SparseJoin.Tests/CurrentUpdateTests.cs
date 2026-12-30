@@ -36,6 +36,108 @@ internal static class CurrentUpdateTests
         }
         CompactShift();
         SetSharedPage();
+        Batch(WorldConcurrency.Synchronized);
+        Batch(WorldConcurrency.SingleWriter);
+        BatchFailure();
+        BatchWriters();
+    }
+
+    private struct Step : IComponentUpdate<int>
+    {
+        private int step;
+        public int Apply(int current) => current + ++step;
+    }
+
+    private static void Batch(WorldConcurrency concurrency)
+    {
+        var world = new World(129, 64, true, concurrency);
+        var first = world.Create(0);
+        var last = world.Create(128);
+        world.Create(64);
+        var x = world.RegisterCompact<int>("值");
+        var foreign = new World(1).Register<int>("外部");
+        long version = world.Version;
+        Reject<ArgumentNullException>(() => world.UpdateManyCurrent<int, Step>(null!, [], default));
+        Reject<ArgumentNullException>(() => world.SetManyCurrent<int>(null!, []));
+        Reject<ArgumentNullException>(() => world.RemoveManyCurrent<int>(null!, []));
+        Reject<ArgumentException>(() => world.UpdateManyCurrent(foreign, [], new Step()));
+        Reject<ArgumentException>(() => world.SetManyCurrent(foreign, []));
+        Reject<ArgumentException>(() => world.RemoveManyCurrent(foreign, []));
+        Check(world.UpdateManyCurrent(x, [], new Step()) == 0 && world.SetManyCurrent(x, []) == 0 &&
+            world.RemoveManyCurrent(x, []) == 0 && world.Version == version);
+        Check(world.SetManyCurrent(x, [new(-1, 9), new(0, 1), new(128, 8), new(1, 7),
+            new(0, 4), new(129, 2), new(0, 4)]) == 4);
+        int[] ids = [-1, 0, 64, 128, 1, 0, 129];
+        Check(world.UpdateManyCurrent(x, ids, new Step()) == 3);
+        Check(world.TryGet(first, x, out int n) && n == 6 && world.TryGet(last, x, out n) && n == 9);
+        Check(world.RemoveManyCurrent(x, ids) == 2 && world.Version == version + 9);
+        Check(!world.TryGet(first, x, out _) && !world.TryGet(last, x, out _));
+    }
+
+    private static void BatchFailure()
+    {
+        var world = World.CreateDense(2048, 64);
+        var x = world.ImportDense<int>("分页", new int[world.Capacity], 64);
+        var query = world.Select(x).Build(new() { ShareSourcePages = true });
+        var held = query.Refresh();
+        var first = world.GetEntity(0);
+        var last = world.GetEntity(2047);
+        Snapshot? during = null;
+        int calls = 0;
+        Reject<ArithmeticException>(() => world.UpdateManyCurrent(x, [0, 0, 0, 2047], new Transform(value =>
+        {
+            if (++calls == 2) during = query.Refresh();
+            if (calls == 3) throw new ArithmeticException();
+            return value + 1;
+        })));
+        Check(calls == 3 && world.Version == held.Version + 2 && x.CopyOnWriteCount == 2);
+        Check(held.TryGet(first, x, out int n) && n == 0);
+        Check(during != null && during.TryGet(first, x, out n) && n == 1);
+        Check(query.Refresh().TryGet(first, x, out n) && n == 2);
+        Reject<InvalidOperationException>(() => world.UpdateManyCurrent(x, [0, 2047, 0], new Transform(value =>
+        {
+            if (value == 0) world.Set(first, x, 7);
+            return value + 1;
+        })));
+        var latest = query.Refresh();
+        Check(latest.Version == held.Version + 4 && latest.TryGet(first, x, out n) && n == 7);
+        Check(latest.TryGet(last, x, out n) && n == 0);
+
+        // 日志刚好满和首条记录被覆盖时，首块的唯一一次写入都必须可见。
+        foreach (int length in new[] { 256, 257 })
+        {
+            int[] ids = new int[length];
+            ids.AsSpan(1).Fill(last.Id);
+            Check(world.UpdateManyCurrent(x, ids, new Step()) == length);
+            var next = query.Refresh();
+            Check(next.Version == latest.Version + length && query.LastRefresh.BlocksBuilt == 2);
+            Check(next.TryGet(first, x, out n) && n == (length == 256 ? 8 : 9));
+            Check(next.TryGet(last, x, out n) && n == (length == 256 ? 255 : 511));
+            latest = next;
+        }
+    }
+
+    private static void BatchWriters()
+    {
+        var world = World.CreateDense(64, 64);
+        var x = world.ImportDense<int>("值", new int[64]);
+        var ids = new int[256];
+        using var start = new Barrier(2);
+        var timeout = TimeSpan.FromSeconds(10);
+        Task Write() => Task.Factory.StartNew(() =>
+        {
+            Check(start.SignalAndWait(timeout));
+            int previous = -1;
+            Check(world.UpdateManyCurrent(x, ids, new Transform(value =>
+            {
+                // 同一批的相邻调用之间不能插入另一写者的增量。
+                if (previous >= 0) Check(value == previous + 1);
+                previous = value;
+                return value + 1;
+            })) == ids.Length);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task.WhenAll(Write(), Write()).WaitAsync(timeout).GetAwaiter().GetResult();
+        Check(world.TryGet(world.GetEntity(0), x, out int n) && n == 2 * ids.Length);
     }
 
     private static void SetSharedPage()

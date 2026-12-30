@@ -25,7 +25,7 @@ from verify_current import unique_dict
 STANDALONE = ("Bevy", "EnTT", "Flecs", "Specs", "EntityX", "Ark", "Goke")
 MANAGED = ("Entitas", "Frent")
 EXTERNAL = (*STANDALONE, *MANAGED, "Ritmo")
-FOUR_PROFILES = {"four": "Single4", "gaps": "PreparedGap"}
+FOUR_PROFILES = {"four": "Single4", "gaps": "PreparedGap", "release": "BatchBlock"}
 PROFILES = ("range", "overlap", "densex", "genpages", "setcurrent", "rangeids", "runids", *FOUR_PROFILES)
 TABLES = ("raw.csv", "processes.csv", "summary.csv", "stages.csv", "compare.csv", "all-configs.csv")
 
@@ -163,7 +163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--native", action="store_true")
-    parser.add_argument("--profile", choices=PROFILES, action="append", help="指定稠密导入配置或四核原生对照 four、gaps")
+    parser.add_argument("--profile", choices=PROFILES, action="append", help="指定稠密导入配置或四核原生对照 four、gaps、release")
     parser.add_argument("--node", default="node")
     parser.add_argument("--runs", type=int, choices=(1, 12), default=12)
     paths = ["dll", "out", *(name.lower() for name in EXTERNAL)]

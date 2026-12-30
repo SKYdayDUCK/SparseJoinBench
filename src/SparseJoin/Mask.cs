@@ -27,23 +27,23 @@ internal sealed class Mask
     {
         int first = 0;
         if (cache != null) cache.Read(block, simd).CopyTo(destination);
-        else required[first++].Words(block, scratch).CopyTo(destination);
+        else required[first++].Words(block, scratch, simd).CopyTo(destination);
         for (int i = first; i < required.Length; i++)
-            And(destination, required[i].Words(block, scratch), simd);
+            And(destination, required[i].Words(block, scratch, simd), simd);
 
         if (any.Length != 0)
         {
-            any[0].Words(block, scratch).CopyTo(union);
+            any[0].Words(block, scratch, simd).CopyTo(union);
             for (int i = 1; i < any.Length; i++)
             {
-                var words = any[i].Words(block, scratch);
+                var words = any[i].Words(block, scratch, simd);
                 for (int w = 0; w < words.Length; w++) union[w] |= words[w];
             }
             And(destination, union, simd);
         }
         foreach (var column in excluded)
         {
-            var words = column.Words(block, scratch);
+            var words = column.Words(block, scratch, simd);
             for (int w = 0; w < words.Length; w++) destination[w] &= ~words[w];
         }
     }

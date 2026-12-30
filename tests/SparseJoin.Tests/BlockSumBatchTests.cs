@@ -31,6 +31,7 @@ internal static class BlockSumBatchTests
             Incremental(executor);
         });
         PoolSubmission();
+        Dedicated(WaitNotification);
         Conflicts();
         Interrupts();
     }
@@ -67,6 +68,41 @@ internal static class BlockSumBatchTests
 
         if (Thread.CurrentThread.IsThreadPoolThread) Submit();
         else Task.Run(Submit).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+    }
+
+    private sealed class RejectWaitContext : SynchronizationContext
+    {
+        internal RejectWaitContext() => SetWaitNotificationRequired();
+
+        public override int Wait(IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout) =>
+            throw new NotSupportedException("禁止在此上下文同步等待。");
+    }
+
+    private static void WaitNotification()
+    {
+        var caller = Thread.CurrentThread;
+        Check(!caller.IsThreadPoolThread);
+        var snapshot = Sample(257);
+        var executor = new ParallelBlockExecutor(3);
+        bool fail = true;
+        var batch = new BlockSumBatch(block =>
+        {
+            Check(Thread.CurrentThread == caller);
+            if (fail && block == snapshot.GetBlock(1)) throw new ArithmeticException();
+            return block.Count;
+        });
+        long[] results = [123];
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new RejectWaitContext());
+        try
+        {
+            Reject<ArithmeticException>(() => batch.Run(snapshot, results, executor, 1));
+            Check(results[0] == 123);
+            fail = false;
+            batch.Run(snapshot, results, executor, 1);
+            Check(results[0] == snapshot.Count);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
 
     private static void Interrupts()

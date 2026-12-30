@@ -59,11 +59,24 @@ static void Measure(string scenario, int size, int round, ComponentEntry<Value32
     long t1 = Stopwatch.GetTimestamp();
     long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
     long slots = column.AllocatedValueBytes;
-    var query = world.Select(column).Build(new QueryOptions { Lookup = mode });
+    // 连续区间的隐式编号会绕过索引构建，无法区分四种点查模式。
+    var query = world.Select(column).Build(new QueryOptions { IdStorage = IdStorageMode.Explicit, Lookup = mode });
     long t2 = Stopwatch.GetTimestamp();
     var snapshot = query.Refresh();
     long t3 = Stopwatch.GetTimestamp();
     if (snapshot.Count != entries.Length) throw new InvalidDataException("首次刷新行数错误");
+    if (scenario == "cluster1")
+    {
+        int blocks = (entries.Length + world.BlockSize - 1) / world.BlockSize;
+        long expectedIndex = mode switch
+        {
+            LookupMode.Rank => blocks * (world.BlockSize / 64) * (sizeof(ulong) + sizeof(int)),
+            LookupMode.Dense => blocks * world.BlockSize * sizeof(int),
+            _ => 0
+        };
+        if (snapshot.IndexBytes != expectedIndex)
+            throw new InvalidDataException($"{mode} 索引字节数应为 {expectedIndex}，实际为 {snapshot.IndexBytes}");
+    }
     foreach (ref readonly var entry in entries.AsSpan())
         if (!snapshot.TryGet(world.GetEntity(entry.Id), column, out var value) || value != entry.Value)
             throw new InvalidDataException($"投影错误 {entry.Id}");

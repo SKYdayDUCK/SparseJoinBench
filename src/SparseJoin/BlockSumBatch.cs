@@ -19,16 +19,16 @@ public sealed class BlockSumBatch
     public BlockSumBatch(params Func<Block, long>[] computations)
     {
         ArgumentNullException.ThrowIfNull(computations);
-        if (computations.Length == 0 || Array.IndexOf(computations, null) >= 0)
-            throw new ArgumentException("至少需要一个计算函数，且不能包含空项。", nameof(computations));
         this.computations = (Func<Block, long>[])computations.Clone();
+        if (this.computations.Length == 0 || Array.IndexOf(this.computations, null) >= 0)
+            throw new ArgumentException("至少需要一个计算函数，且不能包含空项。", nameof(computations));
         computeIndexed = ComputeBlock;
     }
 
     /// <summary>
     /// 对每块按注册顺序执行各项函数，按块号顺序以 64 位回绕相加。
     /// 成功后仅覆盖 results 的前 N 项，N 为计算函数数目。失败时不写结果，不回滚回调副作用。
-    /// 执行器由调用者持有，接收正数 minRowsPerWorker 作为分区行数下限。
+    /// 执行器由调用者持有，接收正数 minRowsPerWorker 作为估算分区数量的提示，各分区实际行数可以不同。
     /// </summary>
     public void Run(Snapshot snapshot, Span<long> results, IBlockExecutor workers, int minRowsPerWorker = 65536)
     {

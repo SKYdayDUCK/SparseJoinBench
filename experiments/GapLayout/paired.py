@@ -58,8 +58,6 @@ def gap_rows(folder):
 
 def cold_rows(folder):
     cold.replay(folder)
-    if config(folder).get("prepared", False) != (folder.name == "gap-prepared"):
-        raise ValueError(f"{folder.name} 冷启动实验配置不符")
     for filename, metrics in (("intervals.csv", INTERVALS), ("processes.csv", PROCESS)):
         samples = defaultdict(lambda: defaultdict(dict))
         with (folder / filename).open(encoding="utf-8-sig", newline="") as file:
@@ -73,6 +71,28 @@ def cold_rows(folder):
             yield compare((folder.name, "", "", metric), samples[metric], "before_auto", "after_auto", 24)
 
 
+def check_inputs(root):
+    cpus = config(root / "gap-sharing")["cpus"]
+    baseline = None
+    candidates = set()
+    for name in COLD:
+        data = config(root / name)
+        if data.get("prepared", False) != (name == "gap-prepared") or data["cpus"] != cpus:
+            raise ValueError(f"{name} 冷启动实验配置或 CPU 亲和性不符")
+        hashes = data["sha256"]
+        if name == "gap-prepared":
+            candidate = hashes["prepared"]
+        else:
+            if baseline is None:
+                baseline = hashes["before"]
+            if hashes["before"] != baseline:
+                raise ValueError(f"{name} 基线不一致")
+            candidate = hashes["after"]
+        if candidate in candidates:
+            raise ValueError(f"{name} 候选入口重复")
+        candidates.add(candidate)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", type=Path, default=Path("results/revision"))
@@ -80,6 +100,7 @@ def main():
     action.add_argument("--out", type=Path)
     action.add_argument("--verify", type=Path)
     args = parser.parse_args()
+    check_inputs(args.root)
     rows = [HEADER, *gap_rows(args.root / "gap-sharing")]
     for name in COLD:
         rows.extend(cold_rows(args.root / name))

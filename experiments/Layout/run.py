@@ -16,6 +16,8 @@ fields = ("scenario round group variant count value_bytes allocated_bytes import
 cases = [("source", name) for name in ("dense", "page16", "page64", "page256", "page1024")]
 cases += [("lookup", name) for name in ("Rank", "BinarySearch", "Dense", "Adaptive")]
 counts = {"cluster1": 10485, "random1": 10485, "random50": 524288}
+# 集中输入占 11 个块。Rank 每块 16 个位图字及前缀，Dense 每块 1024 个行号。
+cluster_index = {"Rank": 11 * 16 * 12, "Dense": 11 * 1024 * 4, "BinarySearch": 0, "Adaptive": 0}
 groups = {(scenario, *case): [] for scenario, case in itertools.product(counts, cases)}
 checksums = {}
 
@@ -48,6 +50,7 @@ with (args.out / "raw.csv").open("w", newline="", encoding="utf-8") as raw:
                         or metrics[6:] != [""] * 5):
                     raise ValueError(row)
             elif ("" in metrics[6:] or metrics[-3:-1] != [1572864, 786432]
+                  or (scenario == "cluster1" and metrics[6] != cluster_index[variant])
                   or checksums.setdefault(scenario, row[-1]) != row[-1]):
                 raise ValueError(row)
             samples[key].append(metrics)

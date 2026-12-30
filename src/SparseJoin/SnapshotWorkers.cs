@@ -181,6 +181,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     /// 分区数受线程数、块数和总行数除以 minRowsPerWorker 的商限制，少于两份时串行。
     /// 回调须线程安全。回调异常在所有分区结束后重新抛出，线程组仍可使用。
     /// 提交者在调度等待期间收到的线程中断延迟至本批次完成后抛出。
+    /// 若同时发生计算失败，AggregateException 依次包含等待中断和首个记录的计算异常。
     /// </summary>
     public long Sum(Snapshot snapshot, Func<Block, long> compute, int minRowsPerWorker = 65536) =>
         SumCore(snapshot, compute, null, null, 0, minRowsPerWorker);
@@ -261,7 +262,11 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
             failure = null;
             Volatile.Write(ref state, Idle);
         }
-        if (interrupted != null) ExceptionDispatchInfo.Throw(interrupted);
+        if (interrupted != null)
+        {
+            if (error != null) throw new AggregateException(interrupted, error.SourceException);
+            ExceptionDispatchInfo.Throw(interrupted);
+        }
         error?.Throw();
         return total;
     }
