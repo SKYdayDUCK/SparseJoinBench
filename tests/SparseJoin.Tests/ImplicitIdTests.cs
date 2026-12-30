@@ -10,10 +10,15 @@ internal static class ImplicitIdTests
         {
             Ranges(lookup, IdStorageMode.FullBlocks, 64, 147, [(0, 64), (64, 64), (128, 19)]);
             Ranges(lookup, IdStorageMode.Contiguous, 512, 1227, [(181, 91), (641, 1), (1150, 75)]);
+            SingleGaps(lookup, 64, 19, [1, 7, 8, 16, 62, 0, 17]);
+            SingleGaps(lookup, 192, 69, [63, 64, 191, 15, 64]);
         }
+        Ranges(LookupMode.Dense, IdStorageMode.SingleGap, 192, 177, [(61, 69)]);
+        GapHistory();
         ShiftedRanges();
         LayoutChanges();
-        ConcurrentExpansion();
+        ConcurrentExpansion(IdStorageMode.FullBlocks);
+        ConcurrentExpansion(IdStorageMode.SingleGap);
     }
 
     private static void Check(bool ok, [CallerLineNumber] int line = 0)
@@ -28,8 +33,15 @@ internal static class ImplicitIdTests
         throw new InvalidOperationException("未拒绝越界参数");
     }
 
+    private static void SingleGaps(LookupMode lookup, int width, int tail, int[] gaps)
+    {
+        int size = (gaps.Length - 1) * width + tail;
+        var ranges = Enumerable.Range(0, gaps.Length).Select(b => (b * width, Math.Min(width, size - b * width))).ToArray();
+        Ranges(lookup, IdStorageMode.SingleGap, width, size, ranges, gaps);
+    }
+
     private static void Ranges(LookupMode lookup, IdStorageMode storage, int width, int size,
-        (int Start, int Count)[] ranges)
+        (int Start, int Count)[] ranges, int[]? gaps = null)
     {
         var world = World.CreateDense(size, width);
         int[] xs = Enumerable.Range(0, size).Select(i => i % 3 == 0 ? int.MinValue : int.MaxValue).ToArray();
@@ -39,7 +51,7 @@ internal static class ImplicitIdTests
         var z = world.ImportCompact<int>("紧凑", Enumerable.Range(0, size)
             .Select(i => new ComponentEntry<int>(i, int.MinValue + i)).ToArray());
         var selection = world.Select(x, y, z);
-        if (storage == IdStorageMode.Contiguous)
+        if (storage != IdStorageMode.FullBlocks && gaps == null)
         {
             var filter = world.Register<int>("区间");
             foreach (var (start, count) in ranges)
@@ -48,28 +60,44 @@ internal static class ImplicitIdTests
             var fullOnly = selection.Build(new() { IdStorage = IdStorageMode.FullBlocks, Lookup = LookupMode.Dense });
             Check(fullOnly.Refresh().IndexBytes > 0);
         }
+        Snapshot? reference = null;
+        if (gaps != null)
+        {
+            for (int b = 0; b < gaps.Length; b++) world.Remove(world.GetEntity(b * width + gaps[b]), z);
+            reference = selection.Build(new() { IdStorage = IdStorageMode.Explicit, Lookup = lookup }).Refresh();
+        }
         var query = selection.Build(new()
         {
             IdStorage = storage, Lookup = lookup, Refresh = RefreshMode.Full,
             ShareSourcePages = true, ShareGenerationVectors = true
         });
         var snapshot = query.Refresh();
-        Check(snapshot.Count == ranges.Sum(r => r.Count) && snapshot.IndexBytes == 0);
+        Check(snapshot.Count == ranges.Sum(r => r.Count) - (gaps?.Length ?? 0) && snapshot.IndexBytes == 0);
         // 两个整块复制跨页列，尾块恰好也是该列的短尾页。紧凑列每块都复制。
         if (storage == IdStorageMode.FullBlocks) Check(query.LastRefresh.ColumnsCopied == 5);
         for (int b = 0; b < snapshot.BlockCount; b++)
         {
             var block = snapshot.GetBlock(b);
             var (start, count) = ranges[b];
-            Check(block.Count == count);
-            Check(block.TryGetIdRange(out int first) && first == start);
+            int missing = gaps == null ? -1 : start + gaps[b];
+            var expectedIds = Enumerable.Range(start, count).Where(id => id != missing).ToArray();
+            Check(block.Count == expectedIds.Length);
+            bool continuous = expectedIds[^1] - expectedIds[0] + 1 == expectedIds.Length;
+            Check(block.TryGetIdRange(out int first) == continuous && first == (continuous ? expectedIds[0] : 0));
+            if (reference != null)
+            {
+                var other = reference.GetBlock(b);
+                Check(other.Ids.SequenceEqual(expectedIds) && other.Generations.SequenceEqual(block.Generations));
+                Check(other.Read(x).SequenceEqual(block.Read(x)) && other.Read(y).SequenceEqual(block.Read(y)));
+                Check(other.Read(z).SequenceEqual(block.Read(z)) && !snapshot.TryGet(world.GetEntity(missing), x, out _));
+            }
             if (start > b * width) Check(!snapshot.TryGet(world.GetEntity(start - 1), x, out _));
             if (start + count < Math.Min(size, (b + 1) * width))
                 Check(!snapshot.TryGet(world.GetEntity(start + count), x, out _));
             long expected = 0;
             for (int row = 0; row < block.Count; row++)
             {
-                int id = start + row;
+                int id = expectedIds[row];
                 var entity = world.GetEntity(id);
                 Check(block.GetId(row) == id && block.GetEntity(row) == entity);
                 Check(snapshot.TryGet(entity, z, out int value) && value == int.MinValue + id);
@@ -86,8 +114,52 @@ internal static class ImplicitIdTests
             long before = GC.GetAllocatedBytesForCurrentThread();
             var ids = block.Ids;
             Check(GC.GetAllocatedBytesForCurrentThread() - before >= block.Count * sizeof(int));
-            Check(ids == block.Ids && ids.SequenceEqual(Enumerable.Range(start, block.Count).ToArray()));
+            Check(ids == block.Ids && ids.SequenceEqual(expectedIds));
         }
+    }
+
+    private static void GapHistory()
+    {
+        var world = World.CreateDense(192, 192, pageGenerations: true);
+        var values = world.ImportDense<int>("值", Enumerable.Range(0, 192).ToArray());
+        var filter = world.ImportDense<int>("筛选", new int[192]);
+        var query = world.Select(values, filter).Project(values).Build(new()
+        {
+            IdStorage = IdStorageMode.SingleGap, Lookup = LookupMode.Dense,
+            Refresh = RefreshMode.Incremental, ReusePreviousLayout = true
+        });
+        var left = world.GetEntity(63);
+        var right = world.GetEntity(64);
+        world.Remove(left, filter);
+        var original = query.Refresh();
+        Snapshot Move(Entity fill, Entity remove)
+        {
+            world.Set(fill, filter, 0);
+            world.Remove(remove, filter);
+            return query.Refresh();
+        }
+
+        var shifted = Move(left, right);
+        Check(shifted.IndexBytes == 0 && shifted.GetBlock(0).GetEntity(63) == left);
+        Check(shifted.TryGet(left, values, out int n) && n == 63 && !shifted.TryGet(right, values, out _));
+        var restored = Move(right, left);
+        Check(query.LastRefresh.ColumnsCopied == 0 && restored.GetBlock(0).Read(values) == original.GetBlock(0).Read(values));
+        Check(restored.GetBlock(0).GetEntity(63) == right && !restored.TryGet(left, values, out _));
+
+        // 缺口与历史布局相同，但缺口后的保留行已换代，不能复用旧句柄或旧值。
+        var old = world.GetEntity(65);
+        world.Destroy(old);
+        var replacement = world.Create(old.Id);
+        world.Set(replacement, values, -65);
+        world.Set(replacement, filter, 0);
+        var latest = Move(left, right);
+        Check(latest.GetBlock(0).GetEntity(64) == replacement && !latest.TryGet(old, values, out _));
+        Check(latest.TryGet(replacement, values, out n) && n == -65);
+        Check(shifted.TryGet(old, values, out n) && n == 65 && !shifted.TryGet(replacement, values, out _));
+        world.Remove(left, filter);
+        var twoGaps = query.Refresh();
+        Check(twoGaps.IndexBytes > 0 && twoGaps.Count == 190 && twoGaps.GetBlock(0).GetId(63) == 65);
+        Check(!twoGaps.TryGet(left, values, out _) && !twoGaps.TryGet(right, values, out _));
     }
 
     private static void ShiftedRanges()
@@ -207,29 +279,32 @@ internal static class ImplicitIdTests
         RejectOutOfRange(() => empty.GetId(0));
     }
 
-    private static void ConcurrentExpansion()
+    private static void ConcurrentExpansion(IdStorageMode storage)
     {
         const int size = 4096;
         var world = World.CreateDense(size, size);
         var x = world.ImportDense<int>("值", Enumerable.Range(0, size).ToArray(), size);
-        var query = world.Select(x).Build(new() { IdStorage = IdStorageMode.FullBlocks, ShareSourcePages = true });
+        if (storage == IdStorageMode.SingleGap) world.Remove(world.GetEntity(63), x);
+        var options = new QueryOptions { IdStorage = storage, ShareSourcePages = true };
+        var query = world.Select(x).Build(options);
         var held = query.Refresh();
         var block = held.GetBlock(0);
+        int count = storage == IdStorageMode.SingleGap ? size - 1 : size;
         var target = world.GetEntity(size / 2);
         using var barrier = new Barrier(5);
         void Sync() => Check(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
         long Read()
         {
             // 在独立快照上预热，计量窗口只覆盖共享块的首次读取。
-            var warm = world.Select(x).Build().Refresh().GetBlock(0);
-            Check(warm.Ids.Length == size);
+            var warm = world.Select(x).Build(options).Refresh().GetBlock(0);
+            Check(warm.Ids.Length == count);
             _ = GC.GetAllocatedBytesForCurrentThread();
             Sync();
             long before = GC.GetAllocatedBytesForCurrentThread();
             var ids = block.Ids;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Sync();
-            Check(ids == block.Ids && ids.Length == size && ids.SequenceEqual(block.Read(x)));
+            Check(ids == block.Ids && ids.Length == count && ids.SequenceEqual(block.Read(x)));
             Check(held.TryGet(target, x, out int n) && n == target.Id);
             return allocated;
         }
@@ -239,8 +314,8 @@ internal static class ImplicitIdTests
         var latest = query.Refresh();
         Sync();
         long totalAllocated = Task.WhenAll(readers).GetAwaiter().GetResult().Sum();
-        Check(totalAllocated >= size * sizeof(int) && totalAllocated < 2 * size * sizeof(int));
-        Check(latest.Count == size - 1 && !latest.TryGet(target, x, out _));
-        Check(latest.GetBlock(0).GetId(target.Id) == target.Id + 1);
+        Check(totalAllocated >= count * sizeof(int) && totalAllocated < 2 * count * sizeof(int));
+        Check(latest.Count == count - 1 && !latest.TryGet(target, x, out _));
+        Check(latest.GetBlock(0).GetId(target.Id - (size - count)) == target.Id + 1);
     }
 }

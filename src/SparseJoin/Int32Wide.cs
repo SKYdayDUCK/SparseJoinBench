@@ -20,6 +20,7 @@ public static class Int32Wide
         var ys = block.Read(y);
         var zs = block.Read(z);
         bool implicitIds = block.Rows.IsImplicit;
+        int start = block.Rows.Start;
         var ids = implicitIds ? default : block.Ids;
         int count = block.Count;
         int i = 0;
@@ -30,7 +31,7 @@ public static class Int32Wide
             Vector512<long> zLo = Vector512<long>.Zero, zHi = Vector512<long>.Zero;
             Vector512<long> idLo = Vector512<long>.Zero, idHi = Vector512<long>.Zero;
             var next = implicitIds
-                ? Vector512.Create((long)block.Rows.Start) + Vector512.Create(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L)
+                ? Vector512.Create((long)start) + Vector512.Create(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L)
                 : Vector512<long>.Zero;
             for (; i <= count - 16; i += 16)
             {
@@ -59,9 +60,10 @@ public static class Int32Wide
         }
         for (; i < count; i++)
         {
-            int id = block.Rows.IdAt(i);
+            int id = implicitIds ? start + i : ids[i];
             sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + id + 1);
         }
-        return sum;
+        // 向量和尾行均按连续编号累加，缺口后的每行只补一次偏移。
+        return unchecked(sum + (count - block.Rows.Gap));
     }
 }

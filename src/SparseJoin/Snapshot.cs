@@ -46,16 +46,19 @@ internal sealed class RowIndex
     internal int Start { get; }
     internal int Count => Generations.Length;
     internal bool IsImplicit { get; }
+    // 仅隐式单缺口布局的 Gap 小于 Count，等于缺口前的行数。
+    internal int Gap { get; }
     private readonly bool contiguous;
     private readonly ulong[] bitmap = [];
     private readonly int[] index = [];
 
-    internal RowIndex(int start, int[]? ids, uint[] generations, LookupMode lookup, ulong[] words)
+    internal RowIndex(int start, int[]? ids, uint[] generations, LookupMode lookup, ulong[] words, int gap)
     {
         Start = start;
         this.ids = ids;
         IsImplicit = ids is null;
         Generations = generations;
+        Gap = IsImplicit ? gap : Count;
         if (ids is null || ids.Length == 0) return;
         if (lookup == LookupMode.Adaptive)
         {
@@ -89,7 +92,7 @@ internal sealed class RowIndex
 
     internal long Bytes => bitmap.LongLength * sizeof(ulong) + index.LongLength * sizeof(int);
 
-    internal int IdAt(int row) => IsImplicit ? Start + row : ids![row];
+    internal int IdAt(int row) => IsImplicit ? Start + row + (row < Gap ? 0 : 1) : ids![row];
 
     internal int[] Ids
     {
@@ -102,24 +105,26 @@ internal sealed class RowIndex
             {
                 if (ids != null) return ids;
                 var expanded = new int[Count];
-                for (int i = 0; i < expanded.Length; i++) expanded[i] = Start + i;
+                for (int i = 0; i < expanded.Length; i++) expanded[i] = IdAt(i);
                 Volatile.Write(ref ids, expanded);
                 return expanded;
             }
         }
     }
 
-    internal bool Matches(ReadOnlySpan<ulong> words, int count, int start, bool implicitIds,
+    internal bool Matches(ReadOnlySpan<ulong> words, int count, int start, bool implicitIds, int gap,
         ReadOnlySpan<uint> generations)
     {
         if (count != Count || start != Start || implicitIds != IsImplicit) return false;
         if (count == 0) return true;
-        if (IsImplicit) return generations.SequenceEqual(Generations);
+        if (IsImplicit)
+            return gap == Gap && generations[..gap].SequenceEqual(Generations.AsSpan(0, gap)) &&
+                (gap == count || generations[(gap + 1)..].SequenceEqual(Generations.AsSpan(gap)));
         var explicitIds = ids!;
         if (bitmap.Length != 0)
         {
             if (!words.SequenceEqual(bitmap)) return false;
-            int split = FirstRunLength(explicitIds);
+            int split = FirstRunLength();
             if (split >= 0)
                 return generations.Slice(explicitIds[0] - Start, split).SequenceEqual(Generations.AsSpan(0, split)) &&
                     (split == count || generations.Slice(explicitIds[split] - Start, count - split).SequenceEqual(Generations.AsSpan(split)));
@@ -135,8 +140,10 @@ internal sealed class RowIndex
     }
 
     // 非空 ID 严格递增。仅缺一个编号时，偏移从 0 变为 1 的位置就是分段点。多缺口返回 -1。
-    internal static int FirstRunLength(int[] ids)
+    internal int FirstRunLength()
     {
+        if (IsImplicit) return Gap;
+        var ids = this.ids!;
         int first = ids[0];
         int missing = ids[^1] - first + 1 - ids.Length;
         if (missing == 0) return ids.Length;
@@ -155,7 +162,12 @@ internal sealed class RowIndex
     {
         if (Count == 0) return -1;
         int local = id - Start;
-        if (IsImplicit) return (uint)local < (uint)Count ? local : -1;
+        if (IsImplicit)
+        {
+            if (local == Gap) return -1;
+            int row = local < Gap ? local : local - 1;
+            return (uint)row < (uint)Count ? row : -1;
+        }
         if (index.Length == 0)
         {
             if (!contiguous) return Array.BinarySearch(ids!, id);

@@ -79,7 +79,7 @@ public static class Int32Kernels
         {
             Vector256<long> even = Vector256<long>.Zero, odd = Vector256<long>.Zero;
             Vector256<long> zSum = Vector256<long>.Zero, idSum = Vector256<long>.Zero;
-            // 隐式块按行生成绝对编号，不触发 Ids 数组物化。
+            // 隐式编号按连续区间生成，缺口后的偏移在合计时统一补齐。
             var next = implicitIds ? Vector256.Create((long)start) + Vector256.Create(0L, 1L, 2L, 3L)
                                    : Vector256<long>.Zero;
             for (; i <= count - 8; i += 8)
@@ -107,7 +107,7 @@ public static class Int32Kernels
         }
         else if (count >= 4)
         {
-            // 四列共享行数。独立累加后按 64 位回绕合并，保留每行的实际实体编号。
+            // 四列共享行数。独立累加后按 64 位回绕合并。
             xs = xs[..count];
             ys = ys[..count];
             zs = zs[..count];
@@ -144,6 +144,6 @@ public static class Int32Kernels
             int id = implicitIds ? start + i : ids[i];
             sum = unchecked(sum + (long)xs[i] * ys[i] + zs[i] + id + 1);
         }
-        return sum;
+        return unchecked(sum + (count - block.Rows.Gap));
     }
 }

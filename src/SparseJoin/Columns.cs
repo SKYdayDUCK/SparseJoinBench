@@ -301,7 +301,7 @@ public sealed class Column<T> : Column where T : unmanaged
     {
         if (dense == null || (long)rows.Count * Unsafe.SizeOf<T>() > int.MaxValue) return false;
         if (rows.Count == 0) return true;
-        int split = rows.IsImplicit ? rows.Count : RowIndex.FirstRunLength(rows.Ids);
+        int split = rows.FirstRunLength();
         if (split < 0) return false;
         // 按原始字节判断，包括浮点符号位和 NaN 的不同载荷，不调用组件的相等运算。
         var values = (T[])previous;
@@ -311,26 +311,26 @@ public sealed class Column<T> : Column where T : unmanaged
                    .SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan(split))));
     }
 
-    private static bool TryCopyRuns(T[] source, int first, int[] ids, T[] values)
+    private static bool TryCopyRuns(T[] source, int first, RowIndex rows, T[] values)
     {
-        int split = RowIndex.FirstRunLength(ids);
+        int split = rows.FirstRunLength();
         if (split < 0) return false;
         source.AsSpan(first, split).CopyTo(values);
-        if (split < ids.Length)
-            source.AsSpan(first + split + 1, ids.Length - split).CopyTo(values.AsSpan(split));
+        if (split < rows.Count)
+            source.AsSpan(first + split + 1, rows.Count - split).CopyTo(values.AsSpan(split));
         return true;
     }
 
     internal override Array Copy(RowIndex rows)
     {
         if (rows.Count == 0) return Array.Empty<T>();
-        if (dense != null && rows.IsImplicit) return dense.AsSpan(rows.Start, rows.Count).ToArray();
+        if (dense != null && rows.IsImplicit && rows.Gap == rows.Count) return dense.AsSpan(rows.Start, rows.Count).ToArray();
         var values = new T[rows.Count];
         if (dense != null)
         {
+            if (TryCopyRuns(dense, rows.IdAt(0), rows, values)) return values;
             var ids = rows.Ids;
-            if (!TryCopyRuns(dense, ids[0], ids, values))
-                for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
+            for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
         }
         else if (compact != null)
         {
@@ -345,10 +345,11 @@ public sealed class Column<T> : Column where T : unmanaged
             int copied = 0;
             while (copied < values.Length)
             {
-                int id = rows.Start + copied;
+                int id = rows.IdAt(copied);
                 var page = pages![id >> shift].Values!;
                 int offset = id & mask;
-                int count = Math.Min(page.Length - offset, values.Length - copied);
+                int end = copied < rows.Gap ? rows.Gap : rows.Count;
+                int count = Math.Min(page.Length - offset, end - copied);
                 page.AsSpan(offset, count).CopyTo(values.AsSpan(copied));
                 copied += count;
             }
@@ -358,7 +359,7 @@ public sealed class Column<T> : Column where T : unmanaged
             var ids = rows.Ids;
             // ID 严格递增，首尾同页即可用页内偏移分段复制。
             if ((ids[0] >> shift) == (ids[^1] >> shift) &&
-                TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, ids, values))
+                TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, rows, values))
                 return values;
             for (int i = 0; i < ids.Length; i++)
             {

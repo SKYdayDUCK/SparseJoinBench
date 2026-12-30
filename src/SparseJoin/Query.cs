@@ -34,7 +34,9 @@ public enum IdStorageMode
     /// <summary>仅在命中块内全部有效编号时隐式保存 ID，包含完整命中的短尾块。</summary>
     FullBlocks,
     /// <summary>块内命中任意非空连续区间时隐式保存 ID，包含单行。</summary>
-    Contiguous
+    Contiguous,
+    /// <summary>除连续区间外，块内全部有效编号仅缺一个内部编号时也隐式保存 ID，包含短尾块。</summary>
+    SingleGap
 }
 
 /// <summary>控制位图合并、快照刷新和块内索引。阈值取闭区间 [0, 1]。</summary>
@@ -47,7 +49,7 @@ public sealed record QueryOptions
     /// <summary>快照按实体查找行时使用的块内索引，默认使用 Adaptive。</summary>
     public LookupMode Lookup { get; init; } = LookupMode.Adaptive;
     /// <summary>
-    /// 默认隐式保存连续 ID。隐式区间用起点和行数表示，优先于 Lookup，直接按偏移查找。
+    /// 默认隐式保存连续 ID。隐式布局用起点、行数和可选缺口表示，优先于 Lookup，直接按偏移查找。
     /// 首次读取隐式区间的 Block.Ids 时才会分配并保留 ID 数组。
     /// </summary>
     public IdStorageMode IdStorage { get; init; } = IdStorageMode.Contiguous;
@@ -284,7 +286,7 @@ public sealed class Query
         var source = world.BlockGenerations(block);
         int start = block * world.BlockSize;
         bool implicitIds = options.IdStorage != IdStorageMode.Explicit && count == source.Length;
-        if (!implicitIds && options.IdStorage == IdStorageMode.Contiguous && count > 0)
+        if (!implicitIds && count > 0 && options.IdStorage is IdStorageMode.Contiguous or IdStorageMode.SingleGap)
         {
             int lo = 0, hi = (source.Length - 1) / 64;
             while (words[lo] == 0) lo++;
@@ -298,22 +300,27 @@ public sealed class Query
                 source = source.Slice(first, count);
             }
         }
-        if (saved != null && saved.Matches(words, count, start, implicitIds, source)) return saved;
+        int length = source.Length;
+        int gap = count;
+        if (count > 0 && count == length - 1)
+        {
+            int w = 0;
+            while (words[w] == ulong.MaxValue) w++;
+            gap = w * 64 + BitOperations.TrailingZeroCount(~words[w]);
+            // 首尾缺失已归入连续区间，此处 SingleGap 只剩内部缺口。
+            implicitIds = options.IdStorage == IdStorageMode.SingleGap;
+        }
+        if (saved != null && saved.Matches(words, count, start, implicitIds, gap, source)) return saved;
         var ids = implicitIds ? null : count == 0 ? Array.Empty<int>() : new int[count];
         uint[] generations;
-        int length = source.Length;
         if (count >= length - 1 && count > 0)
         {
             // 满块或只缺一个实体时，代际可以沿缺口两侧直接复制。尾块的填充位不计入长度。
-            int gap = count;
-            if (count < length)
-            {
-                int w = 0;
-                while (words[w] == ulong.MaxValue) w++;
-                gap = w * 64 + BitOperations.TrailingZeroCount(~words[w]);
-            }
             if (ids != null)
+            {
                 for (int i = 0; i < gap; i++) ids[i] = start + i;
+                for (int i = gap; i < count; i++) ids[i] = start + i + 1;
+            }
             bool full = options.ShareGenerationVectors && count == world.BlockSize;
             if (full && fullGenerations != null && source.SequenceEqual(fullGenerations))
                 generations = fullGenerations;
@@ -323,10 +330,7 @@ public sealed class Query
                 generations = new uint[count];
                 source[..gap].CopyTo(generations);
                 if (gap < count)
-                {
-                    for (int i = gap; i < count; i++) ids![i] = start + i + 1;
                     source[(gap + 1)..].CopyTo(generations.AsSpan(gap));
-                }
                 if (full) fullGenerations ??= generations;
             }
         }
@@ -348,10 +352,10 @@ public sealed class Query
         }
 
         // 过滤条件变动后结果可能相同；同 ID 销毁重建则必须换掉旧代际。
-        if (previous is not null && (ids is null ? previous.IsImplicit && previous.Start == start
+        if (previous is not null && (ids is null ? previous.IsImplicit && previous.Start == start && previous.Gap == gap
                 : !previous.IsImplicit && ids.AsSpan().SequenceEqual(previous.Ids))
             && generations.AsSpan().SequenceEqual(previous.Generations))
             return previous;
-        return new RowIndex(start, ids, generations, options.Lookup, words);
+        return new RowIndex(start, ids, generations, options.Lookup, words, gap);
     }
 }
