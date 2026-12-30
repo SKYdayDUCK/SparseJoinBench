@@ -3,22 +3,27 @@ using SparseJoin;
 using static System.Diagnostics.Stopwatch;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 3 || args[0] is not ("explicit" or "implicit") ||
+if (args.Length != 3 || args[0] is not ("explicit" or "implicit" or "contiguous") ||
     args[1] is not ("4096" or "1048576") || args[2] is not ("full" or "clustered" or "spread" or "alternating"))
 {
-    Console.Error.WriteLine("用法：IdRanges <explicit|implicit> <4096|1048576> <full|clustered|spread|alternating>");
+    Console.Error.WriteLine("用法：IdRanges <explicit|implicit|contiguous> <4096|1048576> <full|clustered|spread|alternating>");
     return 2;
 }
 
-bool implicitIds = args[0] == "implicit";
-Measure(1024, args[2], implicitIds);
-var result = Measure(int.Parse(args[1]), args[2], implicitIds);
+var storage = args[0] switch
+{
+    "implicit" => IdStorageMode.FullBlocks,
+    "contiguous" => IdStorageMode.Contiguous,
+    _ => IdStorageMode.Explicit
+};
+Measure(1024, args[2], storage);
+var result = Measure(int.Parse(args[1]), args[2], storage);
 Console.WriteLine($"{args[0]},{args[1]},{args[2]},{result.Refresh.Ns},{result.Read.Ns},{result.First.Ns},{result.Second.Ns}," +
     $"{result.Refresh.Bytes},{result.Read.Bytes},{result.First.Bytes},{result.Second.Bytes}," +
     $"{result.Hits},{result.Ranges},{result.Checksum},{result.FirstSum},{result.SecondSum}");
 return 0;
 
-static Result Measure(int size, string shape, bool implicitIds)
+static Result Measure(int size, string shape, IdStorageMode storage)
 {
     const int Width = 256;
     int expectedHits = 0;
@@ -50,7 +55,7 @@ static Result Measure(int size, string shape, bool implicitIds)
     var query = world.Select(x, y, z).Build(new QueryOptions
     {
         Lookup = LookupMode.Adaptive, ShareSourcePages = true, ShareGenerationVectors = true,
-        ReusePreviousLayout = true, ImplicitFullBlockIds = implicitIds
+        ReusePreviousLayout = true, IdStorage = storage
     });
     long before = GC.GetAllocatedBytesForCurrentThread();
     long start = GetTimestamp();

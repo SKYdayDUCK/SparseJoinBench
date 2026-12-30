@@ -5,8 +5,13 @@ internal static class ImplicitIdTests
 {
     internal static void Run()
     {
-        Check(!new QueryOptions().ImplicitFullBlockIds);
-        foreach (var lookup in Enum.GetValues<LookupMode>()) FullAndTail(lookup);
+        Check(new QueryOptions().IdStorage == IdStorageMode.Explicit);
+        foreach (var lookup in Enum.GetValues<LookupMode>())
+        {
+            Ranges(lookup, IdStorageMode.FullBlocks, 64, 147, [(0, 64), (64, 64), (128, 19)]);
+            Ranges(lookup, IdStorageMode.Contiguous, 512, 1227, [(181, 91), (641, 1), (1150, 75)]);
+        }
+        ShiftedRanges();
         LayoutChanges();
         ConcurrentExpansion();
     }
@@ -16,37 +21,51 @@ internal static class ImplicitIdTests
         if (!ok) throw new InvalidOperationException($"隐式编号校验失败，第 {line} 行");
     }
 
-    private static void RejectRow(Action read)
+    private static void RejectOutOfRange(Action read)
     {
         try { read(); }
         catch (ArgumentOutOfRangeException) { return; }
-        throw new InvalidOperationException("未拒绝越界行号");
+        throw new InvalidOperationException("未拒绝越界参数");
     }
 
-    private static void FullAndTail(LookupMode lookup)
+    private static void Ranges(LookupMode lookup, IdStorageMode storage, int width, int size,
+        (int Start, int Count)[] ranges)
     {
-        const int size = 2 * 64 + 19;
-        var world = World.CreateDense(size, 64);
+        var world = World.CreateDense(size, width);
         int[] xs = Enumerable.Range(0, size).Select(i => i % 3 == 0 ? int.MinValue : int.MaxValue).ToArray();
         int[] ys = Enumerable.Range(0, size).Select(i => i % 5 == 0 ? int.MaxValue : int.MinValue).ToArray();
         var x = world.ImportDense<int>("同页", xs, 64);
         var y = world.ImportDense<int>("跨页", ys, 32);
         var z = world.ImportCompact<int>("紧凑", Enumerable.Range(0, size)
             .Select(i => new ComponentEntry<int>(i, int.MinValue + i)).ToArray());
-        var query = world.Select(x, y, z).Build(new()
+        var selection = world.Select(x, y, z);
+        if (storage == IdStorageMode.Contiguous)
         {
-            ImplicitFullBlockIds = true, Lookup = lookup, Refresh = RefreshMode.Full,
+            var filter = world.Register<int>("区间");
+            foreach (var (start, count) in ranges)
+                for (int id = start; id < start + count; id++) world.Set(world.GetEntity(id), filter, 1);
+            selection = world.Select(x, y, z, filter).Project(x, y, z);
+            var fullOnly = selection.Build(new() { IdStorage = IdStorageMode.FullBlocks, Lookup = LookupMode.Dense });
+            Check(fullOnly.Refresh().IndexBytes > 0);
+        }
+        var query = selection.Build(new()
+        {
+            IdStorage = storage, Lookup = lookup, Refresh = RefreshMode.Full,
             ShareSourcePages = true, ShareGenerationVectors = true
         });
         var snapshot = query.Refresh();
+        Check(snapshot.Count == ranges.Sum(r => r.Count) && snapshot.IndexBytes == 0);
         // 两个整块复制跨页列，尾块恰好也是该列的短尾页。紧凑列每块都复制。
-        Check(snapshot.Count == size && snapshot.IndexBytes == 0 && query.LastRefresh.ColumnsCopied == 5);
+        if (storage == IdStorageMode.FullBlocks) Check(query.LastRefresh.ColumnsCopied == 5);
         for (int b = 0; b < snapshot.BlockCount; b++)
         {
             var block = snapshot.GetBlock(b);
-            int start = b * 64;
-            Check(block.Count == Math.Min(64, size - start));
+            var (start, count) = ranges[b];
+            Check(block.Count == count);
             Check(block.TryGetIdRange(out int first) && first == start);
+            if (start > b * width) Check(!snapshot.TryGet(world.GetEntity(start - 1), x, out _));
+            if (start + count < Math.Min(size, (b + 1) * width))
+                Check(!snapshot.TryGet(world.GetEntity(start + count), x, out _));
             long expected = 0;
             for (int row = 0; row < block.Count; row++)
             {
@@ -56,9 +75,9 @@ internal static class ImplicitIdTests
                 Check(snapshot.TryGet(entity, z, out int value) && value == int.MinValue + id);
                 expected = unchecked(expected + (long)xs[id] * ys[id] + value + id + 1);
             }
-            RejectRow(() => block.GetId(-1));
-            RejectRow(() => block.GetId(block.Count));
-            RejectRow(() => block.GetEntity(block.Count));
+            RejectOutOfRange(() => block.GetId(-1));
+            RejectOutOfRange(() => block.GetId(block.Count));
+            RejectOutOfRange(() => block.GetEntity(block.Count));
             Check(Int32Kernels.Checksum(block, x, y, z, simd: false) == expected);
             Check(Int32Kernels.Checksum(block, x, y, z, simd: true) == expected);
             Check(Int32Wide.Checksum(block, x, y, z) == expected);
@@ -71,17 +90,81 @@ internal static class ImplicitIdTests
         }
     }
 
+    private static void ShiftedRanges()
+    {
+        var world = World.CreateDense(256, 256, pageGenerations: true);
+        var values = world.ImportDense<int>("值", Enumerable.Range(0, 256).ToArray());
+        var filter = world.Register<int>("筛选");
+        for (int id = 126; id < 195; id++) world.Set(world.GetEntity(id), filter, 1);
+        var query = world.Select(values, filter).Project(values).Build(new()
+        {
+            IdStorage = IdStorageMode.Contiguous, Lookup = LookupMode.Dense,
+            Refresh = RefreshMode.Incremental, ReusePreviousLayout = true, ShareGenerationVectors = true
+        });
+        var left = query.Refresh();
+        var first = world.GetEntity(126);
+        var last = world.GetEntity(195);
+        var target = world.GetEntity(154);
+        world.Remove(first, filter);
+        world.Set(last, filter, 1);
+        var right = query.Refresh();
+        Check(right.GetBlock(0).TryGetIdRange(out int start) && start == 127);
+        Check(!right.TryGet(first, values, out _) && right.TryGet(last, values, out int n) && n == 195);
+
+        // 同为 69 行，带缺口的布局既不等于上一版，也不等于历史中的左侧区间。
+        world.Remove(target, filter);
+        world.Set(first, filter, 1);
+        var gap = query.Refresh();
+        var block = gap.GetBlock(0);
+        Check(block.Count == 69 && !block.TryGetIdRange(out start) && start == 0);
+        Check(block.GetId(27) == 153 && block.GetId(28) == 155 && !gap.TryGet(target, values, out _));
+        Check(gap.TryGet(first, values, out n) && n == 126 && gap.TryGet(last, values, out n) && n == 195);
+
+        // 代次未变时应取回起点为 127 的历史投影，不能沿用刚才的等长缺口列。
+        world.Remove(first, filter);
+        world.Set(target, filter, 1);
+        var reused = query.Refresh();
+        Check(query.LastRefresh == new RefreshStats(1, 0, 0, false));
+        Check(reused.GetBlock(0).Read(values) == right.GetBlock(0).Read(values));
+        Check(!reused.TryGet(first, values, out _) && reused.TryGet(target, values, out n) && n == 154);
+        world.Remove(target, filter);
+        world.Set(first, filter, 1);
+        query.Refresh();
+
+        // 恢复原区间时先改变历史行的代次，再在连续布局不变时重建同一编号。
+        Entity Replace(Entity prior, int value)
+        {
+            world.Destroy(prior);
+            var current = world.Create(prior.Id);
+            world.Set(current, values, value);
+            world.Set(current, filter, 1);
+            return current;
+        }
+        world.Remove(first, filter);
+        var second = Replace(target, -2);
+        var restored = query.Refresh();
+        var third = Replace(second, -3);
+        var latest = query.Refresh();
+        Check(restored.GetBlock(0).GetEntity(27) == second && !restored.TryGet(target, values, out _));
+        Check(restored.TryGet(second, values, out n) && n == -2 && !restored.TryGet(third, values, out _));
+        Check(latest.GetBlock(0).GetEntity(27) == third && !latest.TryGet(second, values, out _));
+        Check(latest.TryGet(third, values, out n) && n == -3);
+        Check(left.TryGet(first, values, out n) && n == 126 && !left.TryGet(last, values, out _));
+        Check(right.TryGet(target, values, out n) && n == 154 && !right.TryGet(second, values, out _));
+    }
+
     private static void LayoutChanges()
     {
         var world = World.CreateDense(129, 64, pageGenerations: true);
         var x = world.ImportDense<int>("值", Enumerable.Range(0, 129).ToArray(), 64);
         var filter = world.ImportDense<int>("筛选", new int[129]);
         var selection = world.Select(x, filter).Project(x);
+        RejectOutOfRange(() => selection.Build(new() { IdStorage = (IdStorageMode)99 }));
         var explicitBlock = selection.Build().Refresh().GetBlock(1);
         Check(explicitBlock.TryGetIdRange(out int start) && start == 64 && explicitBlock.GetId(63) == 127);
         var query = selection.Build(new()
         {
-            ImplicitFullBlockIds = true, Lookup = LookupMode.Adaptive, Refresh = RefreshMode.Incremental,
+            IdStorage = IdStorageMode.FullBlocks, Lookup = LookupMode.Adaptive, Refresh = RefreshMode.Incremental,
             ShareSourcePages = true, ReuseUnchangedPages = true, ReusePreviousLayout = true,
             ShareGenerationVectors = true
         });
@@ -117,7 +200,7 @@ internal static class ImplicitIdTests
         Check(partial.GetBlock(1).TryGetIdRange(out start) && start == 65);
         var empty = partial.GetBlock(2);
         Check(!empty.TryGetIdRange(out start) && start == 0);
-        RejectRow(() => empty.GetId(0));
+        RejectOutOfRange(() => empty.GetId(0));
     }
 
     private static void ConcurrentExpansion()
@@ -125,7 +208,7 @@ internal static class ImplicitIdTests
         const int size = 4096;
         var world = World.CreateDense(size, size);
         var x = world.ImportDense<int>("值", Enumerable.Range(0, size).ToArray(), size);
-        var query = world.Select(x).Build(new() { ImplicitFullBlockIds = true, ShareSourcePages = true });
+        var query = world.Select(x).Build(new() { IdStorage = IdStorageMode.FullBlocks, ShareSourcePages = true });
         var held = query.Refresh();
         var block = held.GetBlock(0);
         var target = world.GetEntity(size / 2);

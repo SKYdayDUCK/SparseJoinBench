@@ -42,6 +42,7 @@ internal sealed class RowIndex
 {
     private int[]? ids;
     internal readonly uint[] Generations;
+    // 显式布局以块首编号定位位图，隐式布局以命中区间的首编号定位行。
     internal int Start { get; }
     internal int Count => Generations.Length;
     internal bool IsImplicit { get; }
@@ -103,9 +104,10 @@ internal sealed class RowIndex
         }
     }
 
-    internal bool Matches(ReadOnlySpan<ulong> words, int count, ReadOnlySpan<uint> generations)
+    internal bool Matches(ReadOnlySpan<ulong> words, int count, int start, bool implicitIds,
+        ReadOnlySpan<uint> generations)
     {
-        if (count != Count) return false;
+        if (count != Count || start != Start || implicitIds != IsImplicit) return false;
         if (count == 0) return true;
         if (IsImplicit) return generations.SequenceEqual(Generations);
         var explicitIds = ids!;
@@ -181,7 +183,7 @@ public sealed class Block
 
     /// <summary>本块的匹配行数，可能为零。</summary>
     public int Count => Rows.Count;
-    /// <summary>匹配实体的绝对 ID。隐式满块首次读取时分配并缓存整块 ID 数组，耗时与行数成正比。</summary>
+    /// <summary>匹配实体的绝对 ID。隐式区间首次读取时分配并缓存该区间的 ID 数组，耗时与行数成正比。</summary>
     public ReadOnlySpan<int> Ids => Rows.Ids;
     /// <summary>与每行 ID 对应的快照代际。</summary>
     public ReadOnlySpan<uint> Generations => Rows.Generations;
@@ -254,7 +256,7 @@ public sealed partial class Snapshot
     public int Count { get; }
     /// <summary>包含空块的块数。</summary>
     public int BlockCount => blocks.Length;
-    /// <summary>位图与前缀或稠密索引的字节数，含尾块填充。空块、二分和范围直算（含隐式满块）为零。不含 ID 数组及其惰性缓存、代际、列及对象头。</summary>
+    /// <summary>位图与前缀或稠密索引的字节数，含尾块填充。空块、二分和范围直算（含隐式区间）为零。不含 ID 数组及其惰性缓存、代际、列及对象头。</summary>
     public long IndexBytes { get; }
 
     /// <summary>按从零开始的块号取得数据，包含空块。</summary>

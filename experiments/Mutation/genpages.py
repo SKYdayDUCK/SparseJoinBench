@@ -1,4 +1,4 @@
-"""同一 Native AOT 入口对照连续与分页代数。配对差为候选减参照，较小计胜。"""
+"""对照 Native AOT 配置或新旧入口。配对差为候选减参照，较小计胜。"""
 
 import argparse
 from collections import defaultdict
@@ -20,8 +20,10 @@ import process_metrics
 from verify_current import unique_dict
 
 
-def protocol(hashes, scheduling=False, restore=False, ids=False):
-    verify.check_hashes(hashes, {"Mutation": None})
+def protocol(hashes, scheduling=False, restore=False, ids=False, contiguous=False, prior=False):
+    verify.check_hashes(hashes, {"Mutation": None, "PriorMutation": None} if prior else {"Mutation": None})
+    if prior and hashes["Mutation"] == hashes["PriorMutation"]:
+        raise ValueError("新旧入口的 SHA256 必须不同")
     if scheduling:
         settings = [(n, "timed") for n in (4, 6, 8, 16)]
         settings.extend((16, wait) for wait in ("park", "adaptive", "short", "split"))
@@ -29,13 +31,18 @@ def protocol(hashes, scheduling=False, restore=False, ids=False):
                                             "cold", "genpages", "schedule"] for n, wait in settings}
         first, repeats = (0, 1, 7, 2, 6, 3, 5, 4), 2
     else:
-        if ids:
-            profiles = ("setcurrent", "rangeids")
+        if contiguous or prior:
+            profiles = ("prior", "setcurrent", "runids") if prior else ("setcurrent", "rangeids", "runids")
+            first, repeats = (0, 1, 5, 2, 4, 3), 4
         else:
-            profiles = ("genpages", "setcurrent") if restore else ("densex", "genpages")
-        groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold", profile, "trace"]
+            if ids:
+                profiles = ("setcurrent", "rangeids")
+            else:
+                profiles = ("genpages", "setcurrent") if restore else ("densex", "genpages")
+            first, repeats = (0, 1, 3, 2), 6 if restore or ids else 3
+        groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold",
+                                    "setcurrent" if profile == "prior" else profile, "trace"]
                   for n in (8, 16) for profile in profiles}
-        first, repeats = (0, 1, 3, 2), 6 if restore or ids else 3
     engines = list(groups)
     count = len(engines)
     order = [[engines[(i + shift) % count] for i in first] for shift in range(count)] * repeats
@@ -48,6 +55,13 @@ def protocol(hashes, scheduling=False, restore=False, ids=False):
         config["restore"] = True
     elif ids:
         config["ids"] = True
+    elif contiguous:
+        config["contiguous"] = True
+    elif prior:
+        config["prior"] = True
+        for name, args in groups.items():
+            entry = "PriorMutation" if name.startswith("prior") else "Mutation"
+            groups[name] = {"entry": entry, "args": args, "sha256": hashes[entry]}
     return config
 
 
@@ -102,6 +116,8 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             args = config["groups"][engine]
+            if config.get("prior"):
+                args = args["args"]
             expected = engine if config.get("scheduling") else args[-2]
             if (tag != "Trace" or profile != expected or n != int(args[4]) or len(lines) != 48
                     or min(cpus, load, build, allocated) <= 0 or copied != 4096 or started != n - 1):
@@ -120,7 +136,7 @@ def report(out, config, execute):
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
     config = protocol(data["sha256"], data.get("scheduling", False), data.get("restore", False),
-                      data.get("ids", False))
+                      data.get("ids", False), data.get("contiguous", False), data.get("prior", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
@@ -151,6 +167,8 @@ def main():
     mode.add_argument("--scheduling", action="store_true", help="仅采集 genpages 分区与等待策略诊断组")
     mode.add_argument("--restore", action="store_true", help="对照 genpages 与 setcurrent 的 Z 恢复路径")
     mode.add_argument("--ids", action="store_true", help="对照 setcurrent 与 rangeids 的整块 ID 表示")
+    mode.add_argument("--contiguous", action="store_true", help="对照 setcurrent、rangeids 与 runids 的 ID 表示")
+    mode.add_argument("--prior-exe", type=Path, help="用旧程序的 setcurrent 对照新程序的 setcurrent 和 runids")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -163,13 +181,24 @@ def main():
         parser.error("--exe 需要 Native AOT 的 Mutation 或 Mutation.exe")
     if not args.out or args.out.exists() or args.out.is_symlink():
         parser.error("--out 需要新目录")
-    entry = args.exe.resolve()
-    files = {"Mutation": entry}
-    config = protocol(layout.hashes(files), args.scheduling, args.restore, args.ids)
+    files = {"Mutation": args.exe.resolve()}
+    if args.prior_exe:
+        if args.prior_exe.name not in ("Mutation", "Mutation.exe"):
+            parser.error("--prior-exe 需要 Native AOT 的 Mutation 或 Mutation.exe")
+        files["PriorMutation"] = args.prior_exe.resolve()
+    config = protocol(layout.hashes(files), args.scheduling, args.restore, args.ids, args.contiguous,
+                      args.prior_exe is not None)
+
+    def execute(name):
+        group = config["groups"][name]
+        if args.prior_exe:
+            return process_metrics.run([files[group["entry"]], *group["args"]], None)
+        return process_metrics.run([files["Mutation"], *group], None)
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=f".{args.out.name}-") as staging:
         out = Path(staging)
-        report(out, config, lambda name: process_metrics.run([entry, *config["groups"][name]], None))
+        report(out, config, execute)
         if layout.hashes(files) != config["sha256"]:
             raise ValueError("测量前后入口哈希变化")
         (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")

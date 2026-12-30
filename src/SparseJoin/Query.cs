@@ -26,6 +26,17 @@ public enum LookupMode
     Adaptive
 }
 
+/// <summary>控制块内匹配 ID 的存储方式，不改变行顺序。</summary>
+public enum IdStorageMode
+{
+    /// <summary>显式保存每行的 ID。</summary>
+    Explicit,
+    /// <summary>仅在命中块内全部有效编号时隐式保存 ID，包含完整命中的短尾块。</summary>
+    FullBlocks,
+    /// <summary>块内命中任意非空连续区间时隐式保存 ID，包含单行。</summary>
+    Contiguous
+}
+
 /// <summary>控制位图合并、快照刷新和块内索引。阈值取闭区间 [0, 1]。</summary>
 public sealed record QueryOptions
 {
@@ -36,10 +47,10 @@ public sealed record QueryOptions
     /// <summary>快照按实体查找行时使用的块内索引，默认使用 Rank。</summary>
     public LookupMode Lookup { get; init; } = LookupMode.Rank;
     /// <summary>
-    /// 完整命中块内有效编号时（含满尾块）用起点和行数表示 ID，优先于 Lookup，直接按偏移查找。
-    /// 默认关闭。开启后首次读取此类块的 Block.Ids 才会分配并保留 ID 数组。
+    /// 默认显式保存 ID。隐式区间用起点和行数表示，优先于 Lookup，直接按偏移查找。
+    /// 首次读取隐式区间的 Block.Ids 时才会分配并保留 ID 数组。
     /// </summary>
-    public bool ImplicitFullBlockIds { get; init; }
+    public IdStorageMode IdStorage { get; init; } = IdStorageMode.Explicit;
     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
     public bool ShareColumns { get; init; } = true;
     /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>
@@ -89,6 +100,7 @@ public sealed class Query
     {
         if (!Enum.IsDefined(options.Refresh)) throw new ArgumentOutOfRangeException(nameof(options.Refresh));
         if (!Enum.IsDefined(options.Lookup)) throw new ArgumentOutOfRangeException(nameof(options.Lookup));
+        if (!Enum.IsDefined(options.IdStorage)) throw new ArgumentOutOfRangeException(nameof(options.IdStorage));
         if (!(options.RebuildThreshold >= 0 && options.RebuildThreshold <= 1))
             throw new ArgumentOutOfRangeException(nameof(options.RebuildThreshold));
 
@@ -267,11 +279,25 @@ public sealed class Query
         int count = 0;
         foreach (ulong word in words) count += BitOperations.PopCount(word);
         var source = world.BlockGenerations(block);
-        if (saved != null && saved.Matches(words, count, source)) return saved;
-        var ids = options.ImplicitFullBlockIds && count == source.Length ? null
-            : count == 0 ? Array.Empty<int>() : new int[count];
-        uint[] generations;
         int start = block * world.BlockSize;
+        bool implicitIds = options.IdStorage != IdStorageMode.Explicit && count == source.Length;
+        if (!implicitIds && options.IdStorage == IdStorageMode.Contiguous && count > 0)
+        {
+            int lo = 0, hi = (source.Length - 1) / 64;
+            while (words[lo] == 0) lo++;
+            while (words[hi] == 0) hi--;
+            int first = lo * 64 + BitOperations.TrailingZeroCount(words[lo]);
+            int last = hi * 64 + BitOperations.Log2(words[hi]);
+            if (last - first + 1 == count)
+            {
+                implicitIds = true;
+                start += first;
+                source = source.Slice(first, count);
+            }
+        }
+        if (saved != null && saved.Matches(words, count, start, implicitIds, source)) return saved;
+        var ids = implicitIds ? null : count == 0 ? Array.Empty<int>() : new int[count];
+        uint[] generations;
         int length = source.Length;
         if (count >= length - 1 && count > 0)
         {
@@ -319,7 +345,7 @@ public sealed class Query
         }
 
         // 过滤条件变动后结果可能相同；同 ID 销毁重建则必须换掉旧代际。
-        if (previous is not null && (ids is null ? previous.IsImplicit
+        if (previous is not null && (ids is null ? previous.IsImplicit && previous.Start == start
                 : !previous.IsImplicit && ids.AsSpan().SequenceEqual(previous.Ids))
             && generations.AsSpan().SequenceEqual(previous.Generations))
             return previous;
