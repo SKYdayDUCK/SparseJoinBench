@@ -321,7 +321,26 @@ public sealed class World
     {
         RequireAlive(entity);
         RequireColumn(column);
-        int id = entity.Id;
+        SetCore(entity.Id, column, value);
+    }
+
+    /// <summary>
+    /// 仅供单写者按当前编号添加或覆盖组件，不检查代际。禁止用于延迟命令或跨帧保存的旧编号，
+    /// 需要验证代际时应使用带 Entity 的 Set。列为空或属于其他世界时抛出参数异常。
+    /// 编号越界或空闲时返回 false，版本不变。成功时即使值相同也推进一次版本。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TrySetCurrent<T>(int id, Column<T> column, T value) where T : unmanaged
+    {
+        RequireColumn(column);
+        if ((uint)id >= (uint)Capacity || (liveCount != Capacity && !IsOccupied(id))) return false;
+        SetCore(id, column, value);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SetCore<T>(int id, Column<T> column, T value) where T : unmanaged
+    {
         long version = checked(Version + 1);
         column.Write(id, value, column.Contains(id), version);
         Publish(version, id);
