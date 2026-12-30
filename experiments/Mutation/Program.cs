@@ -8,9 +8,12 @@ bool cold = args.Length >= 7;
 bool extended = args.Length >= 6;
 string? profile = args.Length >= 8 ? args[7] : null;
 bool trace = args.Length == 9;
+bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
+    ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
+     (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
 if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
-    (trace && args[8] != "trace") ||
-    (profile != null && (args[1] != "256" || args[4] is not ("8" or "16") || args[5] != "timed" ||
+    (trace && args[8] != "trace" && !scheduling) ||
+    (profile != null && (args[1] != "256" || (!scheduling && (args[4] is not ("8" or "16") || args[5] != "timed")) ||
         profile is not ("entries" or "span" or "direct" or "paged" or "share" or "vectors" or
             "remove" or "range" or "overlap" or "densex" or "genpages" or "nocow" or "novector" or "directremove"))) ||
     (cold && (args[2] != "update" || args[6] != "cold")) ||
@@ -18,13 +21,14 @@ if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
     (args.Length >= 4 && args[3] != "reuse") ||
     (extended && (args[0] != "full" ||
         !int.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out workerCount) ||
-        workerCount is < 1 or > 256 || args[5] is not ("timed" or "park" or "adaptive"))) ||
+        workerCount is < 1 or > 256 || (!scheduling && args[5] is not ("timed" or "park" or "adaptive")))) ||
     (args.Length >= 2 && !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out blockSize)) ||
     blockSize is not (128 or 256 or 512 or 1024 or 2048 or 4096))
-    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update] 或 Mutation full 256 update reuse <8|16> timed cold <profile> [trace]");
+    throw new ArgumentException("用法：Mutation <full|delta> [128|256|512|1024|2048|4096 [live [reuse]]] 或 Mutation full <width> <live|update> reuse <1..256> <timed|park|adaptive> [cold 仅限 update] 或 Mutation full 256 update reuse <8|16> timed cold <profile> [trace] 或 Mutation full 256 update reuse <4|6|8|16 timed 或 16 park|adaptive|short|split> cold genpages schedule");
 bool live = args.Length >= 3 && args[2] == "live";
 bool update = extended && args[2] == "update";
-var waitMode = (extended ? args[5] : "timed") switch
+string wait = extended ? args[5] : "timed";
+var waitMode = wait switch
 {
     "park" => WorkerWaitMode.Park,
     "adaptive" => WorkerWaitMode.Adaptive,
@@ -38,7 +42,9 @@ bool range = overlap || profile is "range" or "nocow" or "novector";
 bool removeCurrent = range || profile is "remove" or "directremove";
 long allocatedBefore = trace ? GC.GetAllocatedBytesForCurrentThread() : 0;
 long origin = GetTimestamp();
-using var workers = new SnapshotWorkers(workerCount, waitMode, 500);
+using var workers = wait == "split"
+    ? new SnapshotWorkers(workerCount, WorkerWaitMode.Timed, 32, WorkerWaitMode.Timed, 500)
+    : new SnapshotWorkers(workerCount, waitMode, wait == "short" ? 32 : 500);
 Task? preparation = overlap ? Task.Run(() => workers.Prepare(workerCount)) : null;
 World world;
 Column<int> x, y, z;
@@ -151,6 +157,7 @@ for (int step = 0; step < 16; step++)
 }
 
 static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Frequency);
+if (scheduling) profile = $"genpages-{workerCount}-{wait}";
 if (trace)
     Console.WriteLine($"Trace,{profile},{workerCount},{Environment.ProcessorCount},{Ns(imported - importing)},{Ns(built - imported)},{Ns(ready - origin)},{Ns(first - origin)},{allocated},{copied},{started}");
 for (int step = 0; step < 16; step++)

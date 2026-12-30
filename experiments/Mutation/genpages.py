@@ -20,15 +20,27 @@ import process_metrics
 from verify_current import unique_dict
 
 
-def protocol(hashes):
+def protocol(hashes, scheduling=False):
     verify.check_hashes(hashes, {"Mutation": None})
-    groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold", profile, "trace"]
-              for n in (8, 16) for profile in ("densex", "genpages")}
+    if scheduling:
+        settings = [(n, "timed") for n in (4, 6, 8, 16)]
+        settings.extend((16, wait) for wait in ("park", "adaptive", "short", "split"))
+        groups = {f"genpages-{n}-{wait}": ["full", "256", "update", "reuse", str(n), wait,
+                                            "cold", "genpages", "schedule"] for n, wait in settings}
+        first, repeats = (0, 1, 7, 2, 6, 3, 5, 4), 2
+    else:
+        groups = {f"{profile}{n}": [*layout.UPDATES[f"Update{n}"], "cold", profile, "trace"]
+                  for n in (8, 16) for profile in ("densex", "genpages")}
+        first, repeats = (0, 1, 3, 2), 3
     engines = list(groups)
-    order = [[engines[(i + shift) % 4] for i in (0, 1, 3, 2)] for shift in range(4)] * 3
-    return dict(engines=engines, groups=groups, native=True, runs=len(order), order=order,
-                entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
-                writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    count = len(engines)
+    order = [[engines[(i + shift) % count] for i in first] for shift in range(count)] * repeats
+    config = dict(engines=engines, groups=groups, native=True, runs=len(order), order=order,
+                  entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
+                  writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    if scheduling:
+        config["scheduling"] = True
+    return config
 
 
 def compare(out, engines):
@@ -82,7 +94,8 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             args = config["groups"][engine]
-            if (tag != "Trace" or profile != args[-2] or n != int(args[4]) or len(lines) != 48
+            expected = engine if config.get("scheduling") else args[-2]
+            if (tag != "Trace" or profile != expected or n != int(args[4]) or len(lines) != 48
                     or min(cpus, load, build, allocated) <= 0 or copied != 4096 or started != n - 1):
                 raise ValueError(f"{engine} 启动计数或批次数量错误：{header}")
             first_batch = sum(map(int, lines[0].split(",")[3:6]))
@@ -98,12 +111,13 @@ def report(out, config, execute):
 
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(data["sha256"])
+    config = protocol(data["sha256"], data.get("scheduling", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
-    if len(raw) != 2305 or len(processes) != 49 or len(traces) != 49:
-        raise ValueError("预期 48 个进程、48 条启动记录和 2304 个批次")
+    count = config["runs"] * len(config["engines"])
+    if len(raw) != count * 48 + 1 or len(processes) != count + 1 or len(traces) != count + 1:
+        raise ValueError(f"预期 {count} 个进程、{count} 条启动记录和 {count * 48} 个批次")
     samples, timings, headers = iter(raw[1:]), iter(processes[1:]), iter(traces[1:])
 
     def execute(_):
@@ -118,17 +132,18 @@ def replay(folder):
         for path in out.glob("*.csv"):
             if verify.table(path) != verify.table(folder / path.name):
                 raise ValueError(f"{path.name} 与离线重算不符")
-    print("核验通过：48 个进程，2304 个批次")
+    print(f"核验通过：{count} 个进程，{count * 48} 个批次")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path)
+    parser.add_argument("--scheduling", action="store_true", help="仅采集 genpages 分区与等待策略诊断组")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.verify:
-        if args.exe or args.out:
+        if args.exe or args.out or args.scheduling:
             parser.error("离线核验仅需 --verify DIR")
         replay(args.verify)
         return
@@ -138,7 +153,7 @@ def main():
         parser.error("--out 需要新目录")
     entry = args.exe.resolve()
     files = {"Mutation": entry}
-    config = protocol(layout.hashes(files))
+    config = protocol(layout.hashes(files), args.scheduling)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=f".{args.out.name}-") as staging:
         out = Path(staging)
