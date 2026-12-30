@@ -20,20 +20,25 @@ from verify_current import unique_dict
 
 PARTITIONS = {"default": 4, "serial": 1, "safe4": 4, "single4": 4,
               "single1": 1, "single3": 3, "single5": 5, "single8": 8}
+WAIT_MODES = {"single": "Timed500", "short": "Timed32", "adaptive": "Adaptive", "park": "Park"}
 
 
-def protocol(hashes, cpus):
+def protocol(hashes, cpus, waits=False):
     verify.check_hashes(hashes, {"Mutation": None})
     if (not isinstance(cpus, list) or len(cpus) != 4 or any(type(i) is not int or i < 0 for i in cpus)
             or len(set(cpus)) != 4):
         raise ValueError("需要四个不同的 CPU 编号")
-    engines = list(PARTITIONS)
+    engines = [f"{mode}{n}" for mode in WAIT_MODES for n in (4, 5)] if waits else list(PARTITIONS)
     groups = {name: ["four", name, "trace"] for name in engines}
     first = (0, 1, 7, 2, 6, 3, 5, 4)
     order = [[engines[(i + shift) % 8] for i in first] for shift in range(8)] * 3
-    return dict(engines=engines, groups=groups, native=True, cpus=cpus, runs=len(order), order=order,
-                entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
-                writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    config = dict(engines=engines, groups=groups, native=True, cpus=cpus, runs=len(order), order=order,
+                  entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
+                  writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    if waits:
+        config["waits"] = True
+        config["wait_modes"] = {name: WAIT_MODES[name[:-1]] for name in engines}
+    return config
 
 
 def report(out, config, execute):
@@ -49,7 +54,8 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             standard = engine in ("default", "serial")
-            if (tag != "Trace" or profile != engine or n != PARTITIONS[engine] or cpus != 4
+            partitions = int(engine[-1]) if config.get("waits") else PARTITIONS[engine]
+            if (tag != "Trace" or profile != engine or n != partitions or cpus != 4
                     or copied != (3072 if standard else 4096) or started != (0 if standard else n - 1)
                     or min(load, build, allocated) <= 0 or len(lines) != 48):
                 raise ValueError(f"{engine} 启动计数或批次数量错误：{header}")
@@ -66,7 +72,7 @@ def report(out, config, execute):
 
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(data["sha256"], data["cpus"])
+    config = protocol(data["sha256"], data["cpus"], data.get("waits", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
@@ -91,7 +97,9 @@ def replay(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", type=Path)
+    mode.add_argument("--waits", action="store_true", help="在单写者的 4、5 分区下比较四种等待设置")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -106,7 +114,7 @@ def main():
         parser.error("--out 需要新目录")
     entry = args.exe.resolve()
     files = {"Mutation": entry}
-    config = protocol(layout.hashes(files), current_cpus())
+    config = protocol(layout.hashes(files), current_cpus(), args.waits)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=f".{args.out.name}-") as staging:
         out = Path(staging)

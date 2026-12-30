@@ -17,20 +17,20 @@ public sealed class Selection
         projected = required;
     }
 
-    private void ValidateFilter(Column[] fields)
+    private Column[] AppendFilter(Column[] current, Column[] fields)
     {
-        world.ValidateColumns(fields);
+        fields = world.FreezeColumns(fields);
         foreach (var field in fields)
             if (required.Contains(field) || any.Contains(field) || excluded.Contains(field))
                 throw new ArgumentException("同一列不能重复参与筛选。", nameof(fields));
+        return current.Length == 0 ? fields : [.. current, .. fields];
     }
 
     /// <summary>追加可选列，所有可选列中至少须具有一列。</summary>
     public Selection Any(params Column[] choices)
     {
         using var guard = world.Enter();
-        ValidateFilter(choices);
-        any = [.. any, .. choices];
+        any = AppendFilter(any, choices);
         return this;
     }
 
@@ -38,8 +38,7 @@ public sealed class Selection
     public Selection Exclude(params Column[] excluded)
     {
         using var guard = world.Enter();
-        ValidateFilter(excluded);
-        this.excluded = [.. this.excluded, .. excluded];
+        this.excluded = AppendFilter(this.excluded, excluded);
         return this;
     }
 
@@ -47,10 +46,10 @@ public sealed class Selection
     public Selection Project(params Column[] fields)
     {
         using var guard = world.Enter();
-        world.ValidateColumns(fields, allowEmpty: true);
+        fields = world.FreezeColumns(fields, allowEmpty: true);
         foreach (var field in fields)
             if (!required.Contains(field)) throw new ArgumentException("只能投影必需列。", nameof(fields));
-        projected = (Column[])fields.Clone();
+        projected = fields;
         return this;
     }
 

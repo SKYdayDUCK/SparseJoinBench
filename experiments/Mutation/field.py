@@ -119,6 +119,8 @@ def measure(args, out):
     report(out, config, execute)
     if artifacts(args) != files or layout.hashes(files) != config["sha256"]:
         raise ValueError("测量前后入口或依赖哈希变化")
+    if args.profile == "four" and four_affinity.current_cpus() != cpus:
+        raise ValueError("测量前后采集进程的 CPU 亲和性变化")
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 

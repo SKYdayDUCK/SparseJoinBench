@@ -17,8 +17,9 @@ bool standard = false;
 if (four)
 {
     if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "trace") ||
-        args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8"))
-        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8> [trace]");
+        args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
+            "short4" or "short5" or "adaptive4" or "adaptive5" or "park4" or "park5"))
+        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5> [trace]");
     if (Environment.ProcessorCount != 4)
         throw new InvalidOperationException($"four 要求恰好 4 个可见处理器，实际为 {Environment.ProcessorCount}。");
     standard = args[1] is "default" or "serial";
@@ -46,6 +47,14 @@ else if (args.Length is < 1 or 5 or > 9 || args[0] is not ("full" or "delta") ||
 bool live = args.Length >= 3 && args[2] == "live";
 bool update = four || (extended && args[2] == "update");
 string wait = extended ? args[5] : "timed";
+if (four)
+    wait = args[1] switch
+    {
+        "short4" or "short5" => "short",
+        "adaptive4" or "adaptive5" => "adaptive",
+        "park4" or "park5" => "park",
+        _ => "timed"
+    };
 var waitMode = wait switch
 {
     "park" => WorkerWaitMode.Park,

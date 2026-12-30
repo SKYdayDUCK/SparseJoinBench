@@ -520,32 +520,34 @@ public sealed class World
         if (column.World != this) throw new ArgumentException("列不属于本世界。", nameof(column));
     }
 
-    internal void ValidateColumns(Column[] fields, bool allowEmpty = false)
+    internal Column[] FreezeColumns(Column[] fields, bool allowEmpty = false)
     {
         ArgumentNullException.ThrowIfNull(fields);
         if (!allowEmpty && fields.Length == 0) throw new ArgumentException("至少指定一列。", nameof(fields));
+        // 世界锁无法阻止调用方改写传入的数组，只校验后续实际持有的副本。
+        fields = (Column[])fields.Clone();
         for (int i = 0; i < fields.Length; i++)
         {
             RequireColumn(fields[i]);
             if (Array.IndexOf(fields, fields[i], 0, i) >= 0)
                 throw new ArgumentException("不能重复指定同一列。", nameof(fields));
         }
+        return fields;
     }
 
     /// <summary>开始查询，要求实体具有全部指定列。</summary>
     public Selection Select(params Column[] required)
     {
         using var guard = Enter();
-        ValidateColumns(required);
-        return new Selection(this, (Column[])required.Clone());
+        return new Selection(this, FreezeColumns(required));
     }
 
     /// <summary>为常驻位图创建调用者持有的交集缓存，使用完毕后由调用者释放。</summary>
     public IntersectionCache Cache(params Column[] columns)
     {
         using var guard = Enter();
-        ValidateColumns(columns);
+        var frozen = FreezeColumns(columns);
         if (!PersistentBitmaps) throw new NotSupportedException("交集缓存需要常驻位图。");
-        return new IntersectionCache(this, (Column[])columns.Clone());
+        return new IntersectionCache(this, frozen);
     }
 }
