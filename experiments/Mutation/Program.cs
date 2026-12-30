@@ -13,13 +13,15 @@ bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
     ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
      (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
 bool four = args.Length > 0 && args[0] == "four";
+bool autoWait = four && args.Length >= 2 && args[1] is
+    "auto4" or "auto5" or "fixed4" or "fixed5" or "sleep4" or "sleep5" or "adapt4" or "adapt5";
 bool standard = false;
 if (four)
 {
     if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "trace") ||
-        args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
+        !autoWait && args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
             "short4" or "short5" or "adaptive4" or "adaptive5" or "park4" or "park5"))
-        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5> [trace]");
+        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5|auto4|auto5|fixed4|fixed5|sleep4|sleep5|adapt4|adapt5> [trace]");
     if (Environment.ProcessorCount != 4)
         throw new InvalidOperationException($"four 要求恰好 4 个可见处理器，实际为 {Environment.ProcessorCount}。");
     standard = args[1] is "default" or "serial";
@@ -51,8 +53,9 @@ if (four)
     wait = args[1] switch
     {
         "short4" or "short5" => "short",
-        "adaptive4" or "adaptive5" => "adaptive",
-        "park4" or "park5" => "park",
+        "adaptive4" or "adaptive5" or "adapt4" or "adapt5" => "adaptive",
+        "park4" or "park5" or "sleep4" or "sleep5" => "park",
+        "auto4" or "auto5" => "auto",
         _ => "timed"
     };
 var waitMode = wait switch
@@ -69,11 +72,16 @@ bool pageGenerations = profile == "genpages" || setCurrent;
 bool overlap = pageGenerations || profile is "overlap" or "densex";
 bool range = overlap || profile is "range" or "nocow" or "novector";
 bool removeCurrent = range || profile is "remove" or "directremove";
+// 自动等待对照固定上限，只通过每分区最少行数控制每批实际分区数。
+int minRows = autoWait ? (workerCount == 4 ? 240000 : 200000) : 8192;
 long allocatedBefore = trace ? GC.GetAllocatedBytesForCurrentThread() : 0;
 long origin = GetTimestamp();
-using var workers = standard ? null : wait == "split"
-    ? new SnapshotWorkers(workerCount, WorkerWaitMode.Timed, 32, WorkerWaitMode.Timed, 500)
-    : new SnapshotWorkers(workerCount, waitMode, wait == "short" ? 32 : 500);
+using var workers = standard ? null : wait switch
+{
+    "auto" => new SnapshotWorkers(5),
+    "split" => new SnapshotWorkers(workerCount, WorkerWaitMode.Timed, 32, WorkerWaitMode.Timed, 500),
+    _ => new SnapshotWorkers(autoWait ? 5 : workerCount, waitMode, wait == "short" ? 32 : 500)
+};
 Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
 World world;
 Column<int> x, y, z;
@@ -120,7 +128,7 @@ long Read()
 {
     if (workers == null)
         return workerCount == 1 ? snapshot.Sum(compute, ExecutionMode.Serial) : snapshot.Sum(compute);
-    return delta == null ? workers.Sum(snapshot, compute, 8192) : delta.Sum(snapshot, workers, 8192);
+    return delta == null ? workers.Sum(snapshot, compute, minRows) : delta.Sum(snapshot, workers, 8192);
 }
 if (!cold) Read();
 
@@ -209,6 +217,8 @@ for (int step = 0; step < 16; step++)
 }
 
 static long Ns(long ticks) => (long)Math.Round(ticks * 1e9 / Frequency);
+if (autoWait && (started != workerCount - 1 || workers!.StartedWorkers != started))
+    throw new InvalidOperationException("自动等待对照的后台线程启动数不符。");
 if (scheduling) profile = $"genpages-{workerCount}-{wait}";
 if (four) profile = args[1];
 if (trace)

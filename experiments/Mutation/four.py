@@ -21,23 +21,28 @@ from verify_current import unique_dict
 PARTITIONS = {"default": 4, "serial": 1, "safe4": 4, "single4": 4,
               "single1": 1, "single3": 3, "single5": 5, "single8": 8}
 WAIT_MODES = {"single": "Timed500", "short": "Timed32", "adaptive": "Adaptive", "park": "Park"}
+AUTO_MODES = {"auto": "Auto", "fixed": "Timed500", "sleep": "Park", "adapt": "Adaptive"}
 
 
-def protocol(hashes, cpus, waits=False):
+def protocol(hashes, cpus, waits=False, auto_wait=False):
     verify.check_hashes(hashes, {"Mutation": None})
     if (not isinstance(cpus, list) or len(cpus) != 4 or any(type(i) is not int or i < 0 for i in cpus)
             or len(set(cpus)) != 4):
         raise ValueError("需要四个不同的 CPU 编号")
-    engines = [f"{mode}{n}" for mode in WAIT_MODES for n in (4, 5)] if waits else list(PARTITIONS)
+    modes = AUTO_MODES if auto_wait else WAIT_MODES
+    engines = [f"{mode}{n}" for mode in modes for n in (4, 5)] if waits or auto_wait else list(PARTITIONS)
     groups = {name: ["four", name, "trace"] for name in engines}
     first = (0, 1, 7, 2, 6, 3, 5, 4)
     order = [[engines[(i + shift) % 8] for i in first] for shift in range(8)] * 3
     config = dict(engines=engines, groups=groups, native=True, cpus=cpus, runs=len(order), order=order,
                   entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
                   writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
-    if waits:
-        config["waits"] = True
-        config["wait_modes"] = {name: WAIT_MODES[name[:-1]] for name in engines}
+    if waits or auto_wait:
+        config["auto_wait" if auto_wait else "waits"] = True
+        config["wait_modes"] = {name: modes[name[:-1]] for name in engines}
+    if auto_wait:
+        config["max_workers"] = 5
+        config["min_rows_per_worker"] = {name: 240000 if name.endswith("4") else 200000 for name in engines}
     return config
 
 
@@ -54,7 +59,7 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             standard = engine in ("default", "serial")
-            partitions = int(engine[-1]) if config.get("waits") else PARTITIONS[engine]
+            partitions = int(engine[-1]) if "wait_modes" in config else PARTITIONS[engine]
             if (tag != "Trace" or profile != engine or n != partitions or cpus != 4
                     or copied != (3072 if standard else 4096) or started != (0 if standard else n - 1)
                     or min(load, build, allocated) <= 0 or len(lines) != 48):
@@ -72,7 +77,7 @@ def report(out, config, execute):
 
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(data["sha256"], data["cpus"], data.get("waits", False))
+    config = protocol(data["sha256"], data["cpus"], data.get("waits", False), data.get("auto_wait", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
@@ -100,6 +105,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", type=Path)
     mode.add_argument("--waits", action="store_true", help="在单写者的 4、5 分区下比较四种等待设置")
+    mode.add_argument("--auto-wait", action="store_true", help="固定上限为 5，比较实际 4、5 分区时的自动和显式等待")
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -114,7 +120,7 @@ def main():
         parser.error("--out 需要新目录")
     entry = args.exe.resolve()
     files = {"Mutation": entry}
-    config = protocol(layout.hashes(files), current_cpus(), args.waits)
+    config = protocol(layout.hashes(files), current_cpus(), args.waits, args.auto_wait)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=f".{args.out.name}-") as staging:
         out = Path(staging)

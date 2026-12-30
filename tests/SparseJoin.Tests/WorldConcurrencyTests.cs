@@ -11,6 +11,7 @@ internal static class WorldConcurrencyTests
         ConcurrentUpdates();
         BatchPublication();
         RestrictedScheduler();
+        WorkerPartitions();
         SharedCache();
     }
 
@@ -139,7 +140,7 @@ internal static class WorldConcurrencyTests
             Check(latest.Version == published.Version + 1);
             Check(latest.TryGet(e, x, out int a) && a == 2);
             Check(latest.TryGet(e, y, out int b) && b == 2);
-        }, () => Check(query.CountMatches() == 64));
+        }, () => world.WriteBatch(_ => Check(query.CountMatches() == 64)));
         Check(published.TryGet(e, y, out int value) && value == 1);
         Check(held.TryGet(e, x, out old) && old == 0 && held.TryGet(e, y, out old) && old == 0);
     }
@@ -161,6 +162,33 @@ internal static class WorldConcurrencyTests
         }, CancellationToken.None, TaskCreationOptions.None, pair.ExclusiveScheduler);
         pair.Complete();
         Check(sum.WaitAsync(Timeout).GetAwaiter().GetResult() == 128);
+    }
+
+    private static void WorkerPartitions()
+    {
+        const int partitions = 5;
+        var world = World.CreateDense(partitions * 64, 64);
+        var values = world.ImportDense<int>("值", new int[world.Capacity]);
+        var snapshot = world.Select(values).Build().Refresh();
+        // 320 行在四、五分区之间切换，按块号赋予不同权重以检出遗漏或重复计算。
+        static long Weight(Block block) => 1L << (block.GetId(0) / 64);
+        void Verify(SnapshotWorkers pool)
+        {
+            using (pool)
+            {
+                Check(pool.Workers == partitions);
+                for (int round = 0; round < 8; round++)
+                {
+                    Check(pool.Sum(snapshot, Weight, 80) == 31);
+                    Check(pool.StartedWorkers == (round == 0 ? 3 : 4));
+                    Check(pool.Sum(snapshot, Weight, 64) == 31);
+                    Check(pool.StartedWorkers == 4);
+                }
+            }
+        }
+        Verify(new SnapshotWorkers(partitions));
+        Verify(new SnapshotWorkers(partitions) { AllowCallerAssist = true });
+        Verify(new SnapshotWorkers(partitions, WorkerWaitMode.Timed));
     }
 
     private static void SharedCache()

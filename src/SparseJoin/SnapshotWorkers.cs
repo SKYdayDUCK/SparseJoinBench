@@ -24,6 +24,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
     private const int Idle = 0, Running = 1, Disposed = 2;
     private const int Parked = -1, Ready = 1, Waiting = 2, Stop = 3, Offered = 4;
     private readonly WorkerWaitMode idleMode, completionMode;
+    private readonly int automaticBudget = int.MaxValue;
     private readonly long idleSpinTicks, completionSpinTicks;
 
     // 将各线程频繁改写的状态和结果分隔开。每个槽只有一个提交者和一个工作线程。
@@ -82,8 +83,15 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
         return new SnapshotWorkers(Math.Min(maxWorkers, available), waitMode, spinMicroseconds);
     }
 
-    /// <summary>并行分区上限为 1 至 256。默认使用 500 微秒的定时自旋。</summary>
-    public SnapshotWorkers(int workers) : this(workers, WorkerWaitMode.Timed) { }
+    /// <summary>
+    /// 并行分区上限为 1 至 256。创建时记录进程可见的逻辑处理器数，不改变分区上限。
+    /// 当批实际分区数超过该值时，提交者等待完成和后台线程完成该批分区后的空闲等待均直接挂起。
+    /// 其他情况及后台线程首次等待使用 500 微秒的定时自旋。
+    /// </summary>
+    public SnapshotWorkers(int workers) : this(workers, WorkerWaitMode.Timed)
+    {
+        automaticBudget = Environment.ProcessorCount;
+    }
 
     /// <summary>使用指定等待方式。定时模式的自旋时限为 500 微秒。</summary>
     public SnapshotWorkers(int workers, WorkerWaitMode waitMode) : this(workers, waitMode, 500) { }
@@ -232,7 +240,7 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
                     slot.Result = Compute(i);
                 }
             }
-            var mode = completionMode;
+            var mode = partitions > automaticBudget ? WorkerWaitMode.Park : completionMode;
             long ticks = completionSpinTicks;
             for (int i = 0; i < partitions - 1; i++)
             {
@@ -315,6 +323,8 @@ public sealed class SnapshotWorkers : IDisposable, IBlockExecutor
             }
             else if (Volatile.Read(ref slot.State) == Stop) return;
             slot.Result = Compute(index);
+            // 发布 Idle 后提交者即可复用批次字段，须在此之前确定下一次空闲等待方式。
+            mode = partitions > automaticBudget ? WorkerWaitMode.Park : idleMode;
             Publish(slot, Idle, Waiting, ref ignored);
         }
     }
