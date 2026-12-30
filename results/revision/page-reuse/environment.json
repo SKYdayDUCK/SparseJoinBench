@@ -1,0 +1,48 @@
+{
+  "source": "8dd24abce37cfa396ecb7c775f2ea880516942c0",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "sdk": "11.0.101",
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "recipe": "experiments/PageCost/README.md",
+  "entry_sha256": "94561209487322602cc81823132e1474c24fd2253ff03535a5655f046c827d48",
+  "command": "dotnet publish experiments/PageCost/PageCost.csproj -c Release -f net8.0 -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native -o <out>",
+  "batches": [
+    {
+      "path": "page-reuse",
+      "start_utc": null,
+      "end_utc": null
+    },
+    {
+      "path": "page-reuse-repeat",
+      "start_utc": "2026-12-30T03:49:19.0459520Z",
+      "end_utc": "2026-12-30T03:49:22.1129883Z"
+    }
+  ],
+  "notes": "同一 Native AOT 入口分别完成两批。首批未单独保留采集起止时间。第二批在观察到两种差值统计量分离后追加。",
+  "validation": [
+    "Release",
+    "DOTNET_EnableHWIntrinsic=0",
+    "CPU affinity 0x3",
+    "dotnet pack",
+    "PageCost --verify",
+    "reuse --verify both batches",
+    "step 7 modified block count rejected"
+  ]
+}

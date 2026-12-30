@@ -1,0 +1,159 @@
+{
+  "engines": [
+    "standard",
+    "reuse",
+    "densex",
+    "densez"
+  ],
+  "groups": {
+    "standard": {
+      "mode": "standard",
+      "reuse_unchanged_pages": false,
+      "page_sizes": {
+        "X": 256,
+        "Y": 256,
+        "Z": 256
+      }
+    },
+    "reuse": {
+      "mode": "reuse",
+      "reuse_unchanged_pages": true,
+      "page_sizes": {
+        "X": 256,
+        "Y": 256,
+        "Z": 256
+      }
+    },
+    "densex": {
+      "mode": "densex",
+      "reuse_unchanged_pages": false,
+      "page_sizes": {
+        "X": 0,
+        "Y": 256,
+        "Z": 256
+      }
+    },
+    "densez": {
+      "mode": "densez",
+      "reuse_unchanged_pages": false,
+      "page_sizes": {
+        "X": 256,
+        "Y": 256,
+        "Z": 0
+      }
+    }
+  },
+  "runs": 16,
+  "order": [
+    [
+      "standard",
+      "reuse",
+      "densez",
+      "densex"
+    ],
+    [
+      "reuse",
+      "densex",
+      "standard",
+      "densez"
+    ],
+    [
+      "densex",
+      "densez",
+      "reuse",
+      "standard"
+    ],
+    [
+      "densez",
+      "standard",
+      "densex",
+      "reuse"
+    ],
+    [
+      "standard",
+      "reuse",
+      "densez",
+      "densex"
+    ],
+    [
+      "reuse",
+      "densex",
+      "standard",
+      "densez"
+    ],
+    [
+      "densex",
+      "densez",
+      "reuse",
+      "standard"
+    ],
+    [
+      "densez",
+      "standard",
+      "densex",
+      "reuse"
+    ],
+    [
+      "standard",
+      "reuse",
+      "densez",
+      "densex"
+    ],
+    [
+      "reuse",
+      "densex",
+      "standard",
+      "densez"
+    ],
+    [
+      "densex",
+      "densez",
+      "reuse",
+      "standard"
+    ],
+    [
+      "densez",
+      "standard",
+      "densex",
+      "reuse"
+    ],
+    [
+      "standard",
+      "reuse",
+      "densez",
+      "densex"
+    ],
+    [
+      "reuse",
+      "densex",
+      "standard",
+      "densez"
+    ],
+    [
+      "densex",
+      "densez",
+      "reuse",
+      "standard"
+    ],
+    [
+      "densez",
+      "standard",
+      "densex",
+      "reuse"
+    ]
+  ],
+  "cycles": 4,
+  "entities": 1048576,
+  "block_size": 256,
+  "workers": 8,
+  "wait": "Timed500",
+  "min_rows_per_worker": 8192,
+  "lookup": "Adaptive",
+  "refresh": "Adaptive",
+  "pre_read": true,
+  "share_columns": true,
+  "share_source_pages": true,
+  "share_generation_vectors": true,
+  "reuse_previous_layout": true,
+  "sha256": "94561209487322602cc81823132e1474c24fd2253ff03535a5655f046c827d48"
+}

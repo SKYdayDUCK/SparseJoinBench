@@ -164,10 +164,12 @@ python3 -B experiments/Mutation/field_pairs.py --root results/revision/field-ove
 
 ### 同值写回与缺口复制
 
-先离线复核本次[分页对照](results/PAGE_COST.md)。在 Linux 本机另建目录实测。以下示例用于 glibc x64，ARM64 改用 `linux-arm64`。四个 Native AOT 程序必须在目标架构上重新发布。
+先离线复核本次[分页对照](results/PAGE_COST.md)与[十方结果](results/FIELD_PAGES.md)。在 Linux 本机另建目录实测。以下示例用于 glibc x64，ARM64 改用 `linux-arm64`。四个 Native AOT 程序必须在目标架构上重新发布。
 
 ~~~bash
 python3 -B experiments/PageCost/run.py --verify results/revision/page-cost
+python3 -B experiments/Mutation/field.py --verify results/revision/field-pages
+python3 -B experiments/Mutation/field_pairs.py --root results/revision/field-pages --verify results/revision/field-pages/pairs.csv
 python3 -B experiments/PageCost/build.py --rid linux-x64 --out "$OUT/page-release"
 python3 -B experiments/PageCost/run.py --release "$OUT/page-release" --out "$OUT/page-cost"
 python3 -B experiments/PageCost/run.py --verify "$OUT/page-cost"
@@ -176,6 +178,19 @@ python3 -B experiments/PageCost/run.py --verify "$OUT/page-cost"
 [八组分页实验](experiments/PageCost/README.md)共 16 轮，每轮八个进程，合计 4,096 条原始记录和 128 条汇总。保留构建清单、配置、进程、原始记录和汇总。核对每步新旧快照的命中数、总和、代次、页分离数和刷新时复制的列数。标准组按原值恢复和原样写回时都应分离 0 页，关闭同值检查时都应分离 32 页。改成新值时两者都应分离 32 页。整页清空再重建时检查新旧实体句柄相互隔离。
 
 同轮逐项对比 `standard` 和 `noequal`、`nogap`、`neither`，区别页首缺行与页内单孔。另对比 `nocow`、`novector`、`nohistory` 和 `smallpage`。分开报告首次循环与后三循环的写入、刷新、两者合计、调用线程分配量、进程 CPU 和峰值 RSS。每个进程先对后三次取中位数，再报告跨轮中位数与配对胜平负。该实验有预读，十方动态更新没有预读，两套计时分别分析。Linux 的性能方向可以与 Windows 不同。
+
+### 复用块目录和混合存储
+
+[四组对照](experiments/PageCost/README.md#复用整份块目录和改变单列存储方式)使用上一步在本机编译的 standard 入口。先离线复核仓库数据，再换新目录采集。
+
+~~~bash
+python3 -B experiments/PageCost/reuse.py --verify results/revision/page-reuse
+python3 -B experiments/PageCost/reuse.py --verify results/revision/page-reuse-repeat
+python3 -B experiments/PageCost/reuse.py --exe "$OUT/page-release/standard/PageCost" --out "$OUT/page-reuse"
+python3 -B experiments/PageCost/reuse.py --verify "$OUT/page-reuse"
+~~~
+
+在新目录用同一入口再做一批。每批检查 16 轮、64 个进程、2,048 条原始记录和 64 条汇总。步骤 7 中，`reuse` 需重建 0 块且沿用全部 4,096 块，标准组重建 32 块。世界版本和快照版本仍应前进。分别报告 `densex`、`densez` 的写入时间、刷新时间、两者合计和峰值 RSS。保留首次及后续结果以及任何退化。先跑 Release 自测，覆盖混合同值和异值写入、成员增删、旧句柄、尾页、跨版本增量求和与开关关闭时的处理。
 
 ## 交付物
 
