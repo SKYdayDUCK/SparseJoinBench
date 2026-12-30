@@ -142,6 +142,26 @@ python3 -B experiments/FirstRead/run.py --verify results/revision/first-native
 python3 -B experiments/FirstRead/run.py --verify results/revision/first-jit
 ~~~
 
+### 稠密导入和旧快照隔离
+
+构建步骤和十二个配置见[稠密导入实验](experiments/Mutation/dense.md)。四个已发布批次分别按以下命令离线核验。
+
+~~~bash
+for group in native-8 native-16 jit-8 jit-16
+do
+  D="results/revision/dense/$group"
+  python3 -B experiments/Mutation/dense_report.py --root "$D" --verify "$D/report" || exit 1
+done
+python3 -B experiments/Mutation/field.py --verify results/revision/field-overlap
+python3 -B experiments/Mutation/field_pairs.py --root results/revision/field-overlap --verify results/revision/field-overlap/pairs.csv
+~~~
+
+在新目录中重新测量。先做 JIT 的 8 和 16 分区，再用本机指令集编译的 Native AOT 分别执行这两档。不能在同一台机器并发运行多个计时作业。每批预期 144 进程、6,912 条计算批次与 144 条启动记录，并生成 936 项预设对照与 864 项全配置比较。分别报告导入、首次构建、首次业务结果、写入、刷新和累计读取，另列调用线程分配量和整进程资源。核对早期版本出现过的慢批次在不同 CPU 预算下是否复现。
+
+正常和禁用硬件加速的自测均应覆盖满列初始化失败、回调内发布、旧页隔离、释放最后一项、销毁后重用编号、历史布局还原及并发读者。正确性必须全部通过。性能退化按发生的条件报告，不删除异常样本。
+
+十个项目均可构建时，另行固定 `--profile overlap` 执行本机 Native AOT 动态对照。先做单轮试跑，再换目录轮换十二轮。检查两档配置均没有预读，均有相同的启动配置，并且十个外部入口与本机基线相同。快照首次写入前已有工作线程的准备成本体现在进程计时和单独的启动实验中。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。
