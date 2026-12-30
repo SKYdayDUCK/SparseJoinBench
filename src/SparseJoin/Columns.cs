@@ -401,6 +401,17 @@ public sealed class Column<T> : Column where T : unmanaged
         else
         {
             if (TryCopyPages(rows, values)) return values;
+            if (!rows.IsImplicit)
+            {
+                var ids = rows.Ids;
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    int id = ids[i];
+                    values[i] = pages![id >> shift].Values![id & mask];
+                }
+                return values;
+            }
+            // 禁用分段复制的消融实验仍须避免展开隐式编号。
             for (int i = 0; i < rows.Count; i++)
             {
                 int id = rows.IdAt(i);
