@@ -1,0 +1,222 @@
+{
+  "engines": [
+    "setcurrent8",
+    "rangeids8",
+    "setcurrent16",
+    "rangeids16"
+  ],
+  "groups": {
+    "setcurrent8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "setcurrent",
+      "trace"
+    ],
+    "rangeids8": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "8",
+      "timed",
+      "cold",
+      "rangeids",
+      "trace"
+    ],
+    "setcurrent16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "setcurrent",
+      "trace"
+    ],
+    "rangeids16": [
+      "full",
+      "256",
+      "update",
+      "reuse",
+      "16",
+      "timed",
+      "cold",
+      "rangeids",
+      "trace"
+    ]
+  },
+  "native": true,
+  "runs": 24,
+  "order": [
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ],
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ],
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ],
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ],
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ],
+    [
+      "setcurrent8",
+      "rangeids8",
+      "rangeids16",
+      "setcurrent16"
+    ],
+    [
+      "rangeids8",
+      "setcurrent16",
+      "setcurrent8",
+      "rangeids16"
+    ],
+    [
+      "setcurrent16",
+      "rangeids16",
+      "rangeids8",
+      "setcurrent8"
+    ],
+    [
+      "rangeids16",
+      "setcurrent8",
+      "setcurrent16",
+      "rangeids8"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "e0e68a412a15dc6d0a6f86fe5d89e60d08adc2f4dfac9a7c2c82c73c9fc6522b"
+  },
+  "ids": true
+}

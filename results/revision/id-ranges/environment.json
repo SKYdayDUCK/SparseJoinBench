@@ -1,0 +1,36 @@
+{
+  "source": "6bcb6ac360b97350d516754b518ec0e17038327b",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "experiments/Mutation/dense.md#怎样分辨节省与延迟分配",
+  "start_utc": "2026-12-30T06:31:29.8756538Z",
+  "end_utc": "2026-12-30T06:31:36.4850752Z",
+  "entry_sha256": "c7e2fc8af672175dd64865537e54be90a7051f324d78bc6d3a188c7c9907dfdc",
+  "processes": 192,
+  "summary_rows": 64,
+  "workers": 1,
+  "modes": [
+    "explicit",
+    "implicit"
+  ],
+  "notes": "采集后为核验增加首次展开 ID 数组的载荷字节下界，原始计量和汇总未变。"
+}

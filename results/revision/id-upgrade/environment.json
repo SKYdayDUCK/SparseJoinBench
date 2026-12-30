@@ -1,0 +1,38 @@
+{
+  "source": "c5a8bc3df2530ba2a0649a852424d1840e418214",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "experiments/Mutation/dense.md#不启用新选项时有多大变化",
+  "start_utc": "2026-12-30T06:47:46.4822579Z",
+  "end_utc": "2026-12-30T06:48:00.0409752Z",
+  "entry_sha256": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c",
+  "processes": 144,
+  "batches": 6912,
+  "pairs": 1125,
+  "prior_source": "ce490023cf226d74e949f26fd58d7d5509db2db3",
+  "prior_entry_sha256": "3f463bfce4efd6872b2e1ea5084997b5bc244f4ba492f5a1747da5505c3e483e",
+  "profiles": [
+    "prior",
+    "setcurrent",
+    "runids"
+  ]
+}

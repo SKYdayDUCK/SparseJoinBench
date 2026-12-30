@@ -181,3 +181,81 @@ python3 -B experiments/Mutation/field_sensitivity.py --root "$D" --verify "$D/se
 ~~~
 
 两次十方实验评价的是各自完整程序。若要判断换一个写入接口对时间的影响，应查看同程序消融。
+
+### 省略连续编号
+
+建库时固定 1,048,576 个实体，每块 256 行。三种方式都用 `TrySetCurrent` 恢复 Z，保留相同的代次存储和快照语义，执行相同的更新和逐行计算。写入当前槽位时不验证历史代次。每次遍历都从数组读取编号或由当前行位置生成。
+
+| profile | 快照编号存储方式 |
+| --- | --- |
+| `setcurrent` | 逐行编号 |
+| `rangeids` | 只在块内所有有效编号命中时省略数组 |
+| `runids` | 只要非空匹配在块内连续，就省略数组 |
+
+按[构建步骤](field.md#构建)生成 Mutation。每组用同一个入口，采集到新目录。第一批用前两种方式，各测 8 与 16 分区，四组轮换 24 轮，共 96 个进程、4,608 批与 450 行配对结果。第二批同时对照三种方式，六组按首轮 0、1、5、2、4、3 的顺序每轮循环平移一位，共四个周期、24 轮、144 个进程、6,912 批与 1,125 行配对结果。一个进程对同一步只计一次写入和刷新，累计端点分别覆盖 1、9 和 73 次遍历。
+
+~~~bash
+M=.bench/field-native/Mutation
+python3 -B experiments/Mutation/genpages.py --ids --exe "$M" --out .bench/implicit-ids
+python3 -B experiments/Mutation/genpages.py --verify .bench/implicit-ids
+python3 -B experiments/Mutation/genpages.py --contiguous --exe "$M" --out .bench/contiguous-ids
+python3 -B experiments/Mutation/genpages.py --verify .bench/contiguous-ids
+~~~
+
+#### 怎样分辨节省与延迟分配
+
+独立运行 [IdRanges](../IdRanges/Program.cs)。每进程先用 1,024 行预热，再对目标规模创建一个新世界。单线程依次测量第一次刷新、三列和编号的完整求和、两次遍历 `Block.Ids` 并累加编号。各段记录耗时与调用线程分配字节数。输入构造与独立校验在计时段之外。每组核对命中数、非空连续块数、三列求和及两遍编号和。首次访问要展开的所有编号至少各占 4 字节，核验不依赖特定的数组头大小。
+
+~~~bash
+dotnet publish experiments/IdRanges/IdRanges.csproj -c Release -f net8.0 -r linux-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native -p:IntermediateOutputPath=obj/field-native/ -p:OutputPath=bin/field-native/ -o .bench/id-native
+I=.bench/id-native/IdRanges
+python3 -B experiments/IdRanges/run.py --exe "$I" --out .bench/id-ranges
+python3 -B experiments/IdRanges/run.py --verify .bench/id-ranges
+python3 -B experiments/IdRanges/run.py --contiguous --exe "$I" --out .bench/id-intervals
+python3 -B experiments/IdRanges/run.py --verify .bench/id-intervals
+~~~
+
+在 Windows x64 上换用 `win-x64` 和对应的 `.exe`，Linux ARM64 使用匹配的 SDK、工具链和 `linux-arm64`。本机指令集程序应在目标机器构建。两档规模为 4,096 和 1,048,576，四种输入为全命中、前 N/256 个编号缺 Z、每块首行缺 Z、偶数编号缺 Z。前两种存储方式单独采集时每场景两种先后次序各六轮，共 192 个进程、64 行汇总。三方同时采集时每场景六种排列各两轮，共 288 个进程、192 行汇总。请分别报告每批同程序配对结果。
+
+#### 与十个外部实现比较
+
+按[外部入口说明](field.md#采集与离线复核)准备 `external` 参数。每个配置独立启动十二轮，不同批次分开解读。以下函数以 Bash 执行。
+
+~~~bash
+compare_id_storage() {
+    local profile="$1" D=".bench/field-$1"
+    python3 -B experiments/Mutation/field.py "${external[@]}" --native --dll "$M" --profile "$profile" --runs 12 --out "$D" || return 1
+    python3 -B experiments/Mutation/field.py --verify "$D" || return 1
+    for table in pairs sensitivity tails
+    do
+        python3 -B "experiments/Mutation/field_${table}.py" --root "$D" --out "$D/$table.csv" || return 1
+        python3 -B "experiments/Mutation/field_${table}.py" --root "$D" --verify "$D/$table.csv" || return 1
+    done
+}
+compare_id_storage runids
+compare_id_storage rangeids
+~~~
+
+`field_tails.py` 先回放十二轮完整采集，再按进程加总十六步的写入、刷新和 48 批读取。步骤从 0 开始。首步单独报告一次读完的端到端时间，在步骤 1 至 15 中找一次读完最慢的一步，再在全部步骤中找读取 64 次最慢的一批，并列取最先出现的位置。结果保留纳秒单位。64 次批次没有记录逐次延迟，无法据此推算单次读取的最大值或百分位。
+
+#### 不启用新选项时有多大变化
+
+两种新模式与显式编号共享部分实现。要检查升级后保留原选项的成本，用[上一版程序](https://github.com/SKYdayDUCK/SparseJoinBench/tree/ce490023cf226d74e949f26fd58d7d5509db2db3)的 `setcurrent` 再做对照。在独立目录检出该提交，按相同的 .NET SDK、运行时、架构及 Native AOT 选项构建。将旧入口路径传给 `--prior-exe`，新入口仍用 `--exe`。两份入口的 SHA-256 必须不同。
+
+~~~bash
+python3 -B experiments/Mutation/genpages.py --prior-exe "$OLD" --exe "$M" --out .bench/id-upgrade
+python3 -B experiments/Mutation/genpages.py --verify .bench/id-upgrade
+~~~
+
+对每档分区分别测旧版逐行、新版逐行、新版连续区间。六组轮序同上。采集程序校验命令、摘要和结果，自行核实旧程序与指定源码的对应关系。跨程序对比包含编译产物差异，同一新程序内的比较才隔离了存储选项。
+
+#### 将编号选择移到向量循环之前
+
+这项试验只改变 AVX-512F 路径。两组都用本次交付中的 Mutation 驱动，以便记录被测进程的指令集。基准的库使用[连续区间版](https://github.com/SKYdayDUCK/SparseJoinBench/tree/c5a8bc3df2530ba2a0649a852424d1840e418214)，候选在独立副本用 [Int32Wide.split.cs.txt](Int32Wide.split.cs.txt) 的完整内容替换该版 `src/SparseJoin/Int32Wide.cs`。两份源码按相同参数分别构建，以下 `BASE` 指向基准的 Mutation，`SPLIT` 指向候选的 Mutation。先在两个目录分别跑 Release 测试。使用带有 `--kernel-base` 参数的新版采集脚本。
+
+~~~bash
+python3 -B experiments/Mutation/genpages.py --kernel-base "$BASE" --exe "$SPLIT" --out .bench/id-kernel
+python3 -B experiments/Mutation/genpages.py --verify .bench/id-kernel
+~~~
+
+`prior` 和 `priorrun` 分别是基准的逐行和连续区间模式。候选对应 `setcurrent` 和 `runids`。两种程序、两种布局和两档分区共八组。首轮顺序 0、1、7、2、6、3、5、4，每轮平移一位，三个周期共 24 轮、192 个进程、9,216 批和 2,100 行配对。重点看同一布局的 48 批读取总和、逐轮差值和整程耗时。计时后，两个进程入口均报告与求和内核一致的 `Avx512F.IsSupported` 条件。采集器要求每个进程都给出 `Trace512`，遇到 `TraceFallback` 拒绝该组。硬件不提供 AVX-512F 时，可用已发布的数据离线回放。

@@ -89,7 +89,7 @@ for (int i = 0; i < after.BlockCount; i++)
     var positions = block.Read(pos);
     var health = block.Read(hp);
     for (int j = 0; j < block.Count; j++)
-        Console.WriteLine($"实体 {block.Ids[j]} 位于 ({positions[j].X}, {positions[j].Y})，生命 {health[j].Current}/{health[j].Max}");
+        Console.WriteLine($"实体 {block.GetId(j)} 位于 ({positions[j].X}, {positions[j].Y})，生命 {health[j].Current}/{health[j].Max}");
 }
 
 world.Remove(warrior, pos);
@@ -155,6 +155,7 @@ var query = world.Select(pos, vel, hp, atk, def)
         ShareColumns = true,
         ReusePreviousLayout = false,
         Lookup = LookupMode.Rank,
+        IdStorage = IdStorageMode.Explicit,
         Simd = true
     });
 ~~~
@@ -168,6 +169,7 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `RefreshMode.Adaptive` | 成员关系有变化且涉及的块占比达到阈值时全量重建，否则采用增量刷新。阈值可设为 0 到 1 |
 | `ShareColumns` | 开启后，如果块内的实体 ID 和代次没变，沿用该块未修改的列。关闭后改动块会复制全部投影列 |
 | `ReusePreviousLayout` | 默认关闭。增量刷新时可为每个块保留上一种不同的成员组合。需要启用 `ShareColumns`。选用全量刷新时不建立这份记录 |
+| `IdStorage` | 默认逐行保存编号。可选[连续区间](#何时可以省下整列实体编号)，省略编号数组的块始终按偏移定位 |
 | `LookupMode.Rank` | 用位图、每 64 位的前缀计数和 PopCount 定位 |
 | `LookupMode.Dense` | 非空块分配每 ID 一个整数的下标表，适合频繁随机点查 |
 | `LookupMode.BinarySearch` | 在已有的 ID 数组中二分，不分配查找表 |
@@ -197,7 +199,42 @@ var visible = world.Select(pos, hp).Exclude(hidden)
 
 这里的 256 指版本次数。库单独记下最后一段连续写入的块号和起始边界。只要从上次检查后都写在同一块，即使写了 257 次，仍能直接检查那一块。若跨过多个块且较早记录已被覆盖，刷新会检查所有块的版本，仍然只复制需要更新的内容。小于 32 块的世界直接检查块版本。检查所有块与重建所有块是两个步骤，后者由刷新策略决定。发布新快照时还需要复制块引用目录，块数很大时应把这部分分配也计入成本。
 
-`snapshot.IndexBytes` 只统计额外索引数组。Rank 每 64 个 ID 占 12 字节，Dense 每个 ID 占 4 字节，均按完整块宽计入尾块填充。空块、范围直算和二分不计额外字节。公共 ID、代次、投影值和对象头另计。
+`snapshot.IndexBytes` 只统计额外索引数组。Rank 每 64 个 ID 占 12 字节，Dense 每个 ID 占 4 字节，均按完整块宽计入尾块填充。空块、范围直算和二分不计额外字节。编号数组及其延迟建立的缓存、代次、投影值和对象头另计。
+
+### 何时可以省下整列实体编号
+
+假设一块负责 256 到 511 号，前两行缺少生命组件，余下的 254 行都命中。保存起点 258 和行数 254 就能算出任意一行的编号。下标 3 对应 261 号。如果第 400 号也不再命中，这种加法就会从缺口处开始出错。查询会自动改用逐行编号。
+
+~~~csharp
+var query = world.Select(pos, hp).Build(new QueryOptions
+{
+    IdStorage = IdStorageMode.Contiguous,
+    Lookup = LookupMode.Adaptive
+});
+var view = query.Refresh();
+for (int i = 0; i < view.BlockCount; i++)
+{
+    var block = view.GetBlock(i);
+    bool consecutive = block.TryGetIdRange(out int first);
+    for (int row = 0; row < block.Count; row++)
+    {
+        int id = consecutive ? first + row : block.GetId(row);
+        // 在本帧用 id 关联其他只读数据。
+    }
+}
+~~~
+
+直接用 `GetId(row)` 就能处理所有布局。上例在进入内层循环之前判断一次连续性，方便对整段编号做批量计算。只要匹配非空且连续，`TryGetIdRange` 就返回真，即使当前存的是数组。空块或存在内部缺口时返回假，输出起点为零。它不会告诉你采取了哪种存储方式。
+
+| `IdStorageMode` | 哪些块省略编号数组 | 适合先试的场景 |
+| --- | --- | --- |
+| `Explicit`（默认） | 无 | 下游固定要拿 `Block.Ids` 或编号交错缺失 |
+| `FullBlocks` | 有效编号全部命中，包括末尾不足一块的部分 | 大部分块完整，其余块经常出现多个缺口 |
+| `Contiguous` | 任何非空且连续的命中区间，包括单行 | 过滤经常去掉块的开头或末尾 |
+
+省略数组的块直接按偏移查找，优先于 `Lookup`。其余块按 `Lookup` 建索引。编号相同的两个实体可能属于不同代，快照仍然按行记录代次。延迟写回时用 `block.GetEntity(row)` 获取带代次的句柄。
+
+**第一次访问 `block.Ids` 会改变分配时机。** 若省略了编号数组，该属性要先把整个区间展开，之后共享这一行布局的快照可沿用同一个数组。多个线程争用首次读取时，可能各自创建临时数组，只有一个完整数组会发布。预先读取全部块的 `Ids` 可能用掉刷新阶段省下的全部编号空间。仅取单行编号、句柄、代次或执行 `Int32Kernels.Checksum`、`Int32Wide.Checksum` 都不需要展开。用 [4,096 行与百万行的对照](results/IMPLICIT_IDS.md)判断你的场景是否值得启用。
 
 ## 5　替换业务计算
 

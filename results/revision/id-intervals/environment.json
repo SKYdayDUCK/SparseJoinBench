@@ -1,0 +1,36 @@
+{
+  "source": "c5a8bc3df2530ba2a0649a852424d1840e418214",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "experiments/Mutation/dense.md#怎样分辨节省与延迟分配",
+  "start_utc": "2026-12-30T06:47:04.5373194Z",
+  "end_utc": "2026-12-30T06:47:16.0227711Z",
+  "entry_sha256": "932274bfc7115b8bd341a9d457292b1c6cb7676e3b2c452ea02437253436586e",
+  "processes": 288,
+  "summary_rows": 192,
+  "workers": 1,
+  "modes": [
+    "explicit",
+    "implicit",
+    "contiguous"
+  ]
+}

@@ -258,6 +258,39 @@ python3 -B experiments/Mutation/genpages.py --verify .bench/gen-restore
 
 核对 24 轮、96 个进程、4,608 条批次。分开报告两档分区中恢复 Z 的首批写入、后续写入、各自刷新和累计 1、9、73 次读取后的端到端时间。另做 `--profile setcurrent` 的十二轮十方对照，核验标准与 `genpages` 相同。两组十方对照分别统计，不合并最优项。
 
+### 连续编号的构建、读取和兼容开销
+
+先用本次交付的脚本复核两轮原始数据。在线采集与离线复核分开记录。已有的 Windows 数据只用于检查计算流程。
+
+~~~bash
+for sample in implicit-ids contiguous-ids id-upgrade id-kernel
+do
+    python3 -B experiments/Mutation/genpages.py --verify "results/revision/$sample" || exit 1
+done
+for sample in id-ranges id-intervals
+do
+    python3 -B experiments/IdRanges/run.py --verify "results/revision/$sample" || exit 1
+done
+for sample in field-setcurrent field-rangeids field-runids
+do
+    D="results/revision/$sample"
+    python3 -B experiments/Mutation/field.py --verify "$D" || exit 1
+    for table in pairs sensitivity tails
+    do
+        python3 -B "experiments/Mutation/field_${table}.py" --root "$D" --verify "$D/$table.csv" || exit 1
+    done
+done
+~~~
+
+再按[编号存储实验](experiments/Mutation/dense.md#省略连续编号)在同一台 Linux 机器构建和运行。先做三种存储方式的单线程实验，再用同一 Mutation 可执行文件分别做两批 24 轮配对。每一批记录 SHA-256 和起止时间，保留原始文件及校验回执。
+
+- 功能测试须覆盖跨字区间、短尾、起点移动、代次变化、恢复历史布局和并发首次展开。启用硬件加速和禁用硬件内部函数时结果一致。若 x64 暴露 AVX-512F，加测 `DOTNET_EnableAVX512F=0`。记录实际能力。
+- 单线程三方组共 288 个进程、192 行汇总，每场景各有 12 轮。百万行集中与分散均命中 1,044,480 行。分散组应有 4,096 个连续区间。检查 `Contiguous` 首遍 `Ids` 分配至少 4,177,920 B。分开报告刷新、逐行求和、首次和再次遍历。小规模与百万规模均需保留。逐项列出分配为何发生，不强求不同运行时的对象头大小相同。
+- 动态配对第一批 96 个进程和 4,608 条读取记录，第二批增加第三种存储方式，共 144 个进程和 6,912 条读取记录。报告两档分区的构建、首次结果、移除 Z 后刷新、读取总和、进程耗时、CPU 与工作集，列出中位数、配对差、胜平负。可见 CPU 不足 16 时仍如实标记显式 16 分区过量订阅。
+- 若能还原旧程序，单独执行[升级对照](experiments/Mutation/dense.md#不启用新选项时有多大变化)，旧版逐行、新版逐行、新版区间共六组 144 个进程。核对两个入口的源码与摘要，关闭新选项的结果单列。
+- 已发布的向量循环实验核验 192 个进程和 9,216 批。若本机支持 AVX-512F，可[对照两份构建](experiments/Mutation/dense.md#将编号选择移到向量循环之前)。其他机器只需回放该组。
+- 十方每批 144 个进程、6,912 批、1,180 行逐对比较、118 行逐轮剔除和 144 行最慢步骤。若外部入口齐全，首先执行 `runids`，再执行 `rangeids`，两批的外部程序应保持一致。分开报告同轮与中位数结果，保留异常慢轮。外部工具链缺失时单列缺口，继续其余测试。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

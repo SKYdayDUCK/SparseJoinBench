@@ -1,0 +1,319 @@
+{
+  "engines": [
+    "prior8",
+    "setcurrent8",
+    "runids8",
+    "prior16",
+    "setcurrent16",
+    "runids16"
+  ],
+  "groups": {
+    "prior8": {
+      "entry": "PriorMutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "8",
+        "timed",
+        "cold",
+        "setcurrent",
+        "trace"
+      ],
+      "sha256": "3f463bfce4efd6872b2e1ea5084997b5bc244f4ba492f5a1747da5505c3e483e"
+    },
+    "setcurrent8": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "8",
+        "timed",
+        "cold",
+        "setcurrent",
+        "trace"
+      ],
+      "sha256": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c"
+    },
+    "runids8": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "8",
+        "timed",
+        "cold",
+        "runids",
+        "trace"
+      ],
+      "sha256": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c"
+    },
+    "prior16": {
+      "entry": "PriorMutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "timed",
+        "cold",
+        "setcurrent",
+        "trace"
+      ],
+      "sha256": "3f463bfce4efd6872b2e1ea5084997b5bc244f4ba492f5a1747da5505c3e483e"
+    },
+    "setcurrent16": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "timed",
+        "cold",
+        "setcurrent",
+        "trace"
+      ],
+      "sha256": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c"
+    },
+    "runids16": {
+      "entry": "Mutation",
+      "args": [
+        "full",
+        "256",
+        "update",
+        "reuse",
+        "16",
+        "timed",
+        "cold",
+        "runids",
+        "trace"
+      ],
+      "sha256": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c"
+    }
+  },
+  "native": true,
+  "runs": 24,
+  "order": [
+    [
+      "prior8",
+      "setcurrent8",
+      "runids16",
+      "runids8",
+      "setcurrent16",
+      "prior16"
+    ],
+    [
+      "setcurrent8",
+      "runids8",
+      "prior8",
+      "prior16",
+      "runids16",
+      "setcurrent16"
+    ],
+    [
+      "runids8",
+      "prior16",
+      "setcurrent8",
+      "setcurrent16",
+      "prior8",
+      "runids16"
+    ],
+    [
+      "prior16",
+      "setcurrent16",
+      "runids8",
+      "runids16",
+      "setcurrent8",
+      "prior8"
+    ],
+    [
+      "setcurrent16",
+      "runids16",
+      "prior16",
+      "prior8",
+      "runids8",
+      "setcurrent8"
+    ],
+    [
+      "runids16",
+      "prior8",
+      "setcurrent16",
+      "setcurrent8",
+      "prior16",
+      "runids8"
+    ],
+    [
+      "prior8",
+      "setcurrent8",
+      "runids16",
+      "runids8",
+      "setcurrent16",
+      "prior16"
+    ],
+    [
+      "setcurrent8",
+      "runids8",
+      "prior8",
+      "prior16",
+      "runids16",
+      "setcurrent16"
+    ],
+    [
+      "runids8",
+      "prior16",
+      "setcurrent8",
+      "setcurrent16",
+      "prior8",
+      "runids16"
+    ],
+    [
+      "prior16",
+      "setcurrent16",
+      "runids8",
+      "runids16",
+      "setcurrent8",
+      "prior8"
+    ],
+    [
+      "setcurrent16",
+      "runids16",
+      "prior16",
+      "prior8",
+      "runids8",
+      "setcurrent8"
+    ],
+    [
+      "runids16",
+      "prior8",
+      "setcurrent16",
+      "setcurrent8",
+      "prior16",
+      "runids8"
+    ],
+    [
+      "prior8",
+      "setcurrent8",
+      "runids16",
+      "runids8",
+      "setcurrent16",
+      "prior16"
+    ],
+    [
+      "setcurrent8",
+      "runids8",
+      "prior8",
+      "prior16",
+      "runids16",
+      "setcurrent16"
+    ],
+    [
+      "runids8",
+      "prior16",
+      "setcurrent8",
+      "setcurrent16",
+      "prior8",
+      "runids16"
+    ],
+    [
+      "prior16",
+      "setcurrent16",
+      "runids8",
+      "runids16",
+      "setcurrent8",
+      "prior8"
+    ],
+    [
+      "setcurrent16",
+      "runids16",
+      "prior16",
+      "prior8",
+      "runids8",
+      "setcurrent8"
+    ],
+    [
+      "runids16",
+      "prior8",
+      "setcurrent16",
+      "setcurrent8",
+      "prior16",
+      "runids8"
+    ],
+    [
+      "prior8",
+      "setcurrent8",
+      "runids16",
+      "runids8",
+      "setcurrent16",
+      "prior16"
+    ],
+    [
+      "setcurrent8",
+      "runids8",
+      "prior8",
+      "prior16",
+      "runids16",
+      "setcurrent16"
+    ],
+    [
+      "runids8",
+      "prior16",
+      "setcurrent8",
+      "setcurrent16",
+      "prior8",
+      "runids16"
+    ],
+    [
+      "prior16",
+      "setcurrent16",
+      "runids8",
+      "runids16",
+      "setcurrent8",
+      "prior8"
+    ],
+    [
+      "setcurrent16",
+      "runids16",
+      "prior16",
+      "prior8",
+      "runids8",
+      "setcurrent8"
+    ],
+    [
+      "runids16",
+      "prior8",
+      "setcurrent16",
+      "setcurrent8",
+      "prior16",
+      "runids8"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "ac00ecf55cd327155a106014380fcc3acc594a3e11df41129bfa2762907c866c",
+    "PriorMutation": "3f463bfce4efd6872b2e1ea5084997b5bc244f4ba492f5a1747da5505c3e483e"
+  },
+  "prior": true
+}
