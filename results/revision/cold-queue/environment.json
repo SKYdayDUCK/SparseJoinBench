@@ -1,0 +1,65 @@
+{
+  "source": "7ea65ed15302a025cec3a6552b951d088ccc371c",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-p:IntermediateOutputPath=obj/field-native/",
+    "-p:OutputPath=bin/field-native/"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#单缺口布局和首次并行查询",
+  "start_utc": "2026-12-30T09:38:32.2225444Z",
+  "end_utc": "2026-12-30T09:38:55.8623054Z",
+  "entry_sha256": {
+    "before": "2075eacc7baf5eb0d72d0ae584f63be7dcc5945f498b0df9ab0949993265da6f",
+    "after": "1c1f601210dd136eb4b22f358e2e16ebeaee43273af5effb0d9a807b44a76555"
+  },
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 96,
+  "batches": 4608,
+  "before_source": "7ea65ed15302a025cec3a6552b951d088ccc371c",
+  "after_source": "7ea65ed15302a025cec3a6552b951d088ccc371c",
+  "after_patch": "experiments/Mutation/candidates/queue.patch",
+  "notes": "before 和 after 分别执行自动、串行两组。补丁如有，仅作用于 after_source 的导出副本。"
+}

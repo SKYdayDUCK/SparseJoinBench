@@ -108,6 +108,7 @@ Query query;
 Snapshot snapshot;
 long importing = GetTimestamp();
 long imported, built;
+Exception? loadError = null;
 try
 {
     if (standard) world = World.CreateDense(size);
@@ -135,10 +136,22 @@ try
     snapshot = query.Refresh();
     built = GetTimestamp();
 }
+catch (Exception error)
+{
+    loadError = error;
+    throw;
+}
 finally
 {
     // 加载或初始刷新失败也要等准备任务结束。
-    preparation?.GetAwaiter().GetResult();
+    try
+    {
+        preparation?.GetAwaiter().GetResult();
+    }
+    catch (Exception preparationError) when (loadError is not null)
+    {
+        throw new AggregateException(loadError, preparationError);
+    }
 }
 int copied = query.LastRefresh.ColumnsCopied;
 Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);

@@ -1,0 +1,152 @@
+{
+  "engines": [
+    "before_auto",
+    "after_auto"
+  ],
+  "groups": {
+    "before_auto": {
+      "entry": "prepared",
+      "args": [
+        "four",
+        "default",
+        "trace"
+      ],
+      "sha256": "7bcdbd1728381a5d1ab741cf5fb11e2806d7e40bffbde5d289b946da52606611"
+    },
+    "after_auto": {
+      "entry": "prepared",
+      "args": [
+        "four",
+        "preparedgap",
+        "trace"
+      ],
+      "sha256": "7bcdbd1728381a5d1ab741cf5fb11e2806d7e40bffbde5d289b946da52606611"
+    }
+  },
+  "native": true,
+  "cpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "runs": 24,
+  "order": [
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto"
+    ],
+    [
+      "after_auto",
+      "before_auto"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "prepared": "7bcdbd1728381a5d1ab741cf5fb11e2806d7e40bffbde5d289b946da52606611"
+  },
+  "prepared": true
+}

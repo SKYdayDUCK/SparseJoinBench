@@ -391,6 +391,120 @@ done
 
 每次对照有 20 轮、200 个进程、10 项汇总。五种写入模式各自按同轮比较，两批各用自己的基线。逐条确认值、命中数和版本变化，不能以减少写入次数替代同一批内的锁优化。
 
+## 单缺口布局和首次并行查询
+
+[分析和结果](results/GAPS.md)比较同步世界中的默认连续编号与可选单缺口布局。先在仓库根目录离线复算。复算不要求四个可用核或 Native AOT。保留完整历史才能重新构建旧版。
+
+~~~bash
+set -euo pipefail
+D=results/revision
+M=experiments/Mutation
+G=experiments/GapLayout
+for s in gap-layout gap-sharing; do
+  python3 -B "$G/run.py" --verify "$D/$s"
+done
+for s in cold-tasks cold-queue cold-lazy cold-pool gap-upgrade gap-dynamic gap-default gap-final gap-prepared; do
+  python3 -B "$M/cold.py" --verify "$D/$s"
+done
+python3 -B "$G/paired.py" --root "$D" --verify "$D/gap-pairs.csv"
+python3 -B "$M/field.py" --verify "$D/field-gaps"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$D/field-gaps" --verify "$D/field-gaps/$t.csv"
+done
+~~~
+
+### 在 Linux 上重新采集
+
+按前节核对物理拓扑与实际配额，修改 `CPUS` 和 `RID`。以下在仓库外生成临时副本。各版发布命令使用同一套工具链参数。没有指定四个可用核时，只做前面的离线回放和正确性测试。若系统不支持 Native AOT，单独报告失败原因，保留已有结果。
+
+~~~bash
+set -euo pipefail
+CPUS=0,2,4,6
+RID=linux-x64
+F="$(mktemp -d)"
+M=experiments/Mutation
+G=experiments/GapLayout
+bind4=(python3 -B "$M/four_affinity.py" --cpus "$CPUS" -- python3 -B)
+BASE=7ea65ed15302a025cec3a6552b951d088ccc371c
+V1=879c410533cfc69ce2bccbfec137cb835af27166
+V2=97d0b1419a3916db1e5962e97f82f8c93fc158ff
+FIELD=5e0c4140df015608bb8ee7edfc3fe20b78e00276
+
+publish_case() {
+  local rev="$1" label="$2" project="$3" patch="${4:-}" dest="$F/src-$2"
+  mkdir "$dest"
+  git archive "$rev" src/SparseJoin "experiments/$project" README.md | tar -xf - -C "$dest"
+  if [[ -n "$patch" ]]; then
+    git -C "$dest" apply "$PWD/$M/candidates/$patch.patch"
+  fi
+  dotnet publish "$dest/experiments/$project/$project.csproj" -c Release -f net8.0 -r "$RID" \
+    --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true \
+    -p:IlcInstructionSet=native -p:IntermediateOutputPath=obj/field-native/ \
+    -p:OutputPath=bin/field-native/ -o "$F/$label"
+  sha256sum "$F/$label/$project"
+}
+
+publish_case "$V2" layout GapLayout
+publish_case "$FIELD" field Mutation
+"${bind4[@]}" "$G/run.py" --exe "$F/layout/GapLayout" --out "$F/gap-sharing"
+python3 -B "$G/run.py" --verify "$F/gap-sharing"
+"${bind4[@]}" "$M/cold.py" --prepared "$F/field/Mutation" --out "$F/gap-prepared"
+python3 -B "$M/cold.py" --verify "$F/gap-prepared"
+~~~
+
+三配置共 288 个进程和 168 条配对汇总。检查原始行的命中数、十遍校验和、编号和、点查结果，以及首次访问隐式编号的分配。组合对照共 48 个进程、2,304 批。每轮交替顺序，每个进程均无预读，单独报告 `first_ns` 和含准备时间的分段累计值。新任务失败时，保留实际错误，不混用其他二进制的结果。
+
+### 分离调度与布局
+
+沿用相同 Bash 会话。下面的候选补丁只作用于独立副本。编号补丁只切换查询默认参数，用于衡量配置的差异。任务、队列和两种准备方式仅用于实验。旧版布局驱动要用 V1 对应的脚本采集，用当前脚本核验。
+
+~~~bash
+compare_case() {
+  "${bind4[@]}" "$M/cold.py" --before "$F/$1/Mutation" --after "$F/$2/Mutation" --out "$F/$3"
+  python3 -B "$M/cold.py" --verify "$F/$3"
+}
+publish_case "$BASE" base Mutation
+publish_case "$V2" v2 Mutation
+publish_case "$V2" single Mutation single
+compare_case base v2 gap-default
+compare_case v2 single gap-final
+for p in tasks queue lazy pool; do
+  publish_case "$BASE" "$p" Mutation "$p"
+  compare_case base "$p" "cold-$p"
+done
+python3 -B "$G/paired.py" --root "$F" --out "$F/gap-pairs.csv"
+python3 -B "$G/paired.py" --root "$F" --verify "$F/gap-pairs.csv"
+~~~
+
+每个双入口对照 96 个进程、4,608 批，附加配对表 90 行。要复现共享优化之前的三个实验，再执行以下命令。只评价当前方案时可以省略这部分。
+
+~~~bash
+publish_case "$V1" v1 Mutation
+publish_case "$V1" v1-single Mutation single
+publish_case "$V1" v1-layout GapLayout
+compare_case base v1 gap-upgrade
+compare_case v1 v1-single gap-dynamic
+git archive "$V1" experiments/Mutation experiments/FastRead | tar -xf - -C "$F/src-v1-layout"
+"${bind4[@]}" "$F/src-v1-layout/$G/run.py" --exe "$F/v1-layout/GapLayout" --out "$F/gap-layout"
+python3 -B "$G/run.py" --verify "$F/gap-layout"
+~~~
+
+### 同场运行两个同步配置和十个外部实现
+
+按[外部实现构建说明](experiments/Mutation/field.md)创建 `external` 参数数组，保留所有框架的原始实现及线程请求。新建的 `field` 入口对应本轮测量提交。运行当前工作树的修订版时应另记提交、入口摘要与输出目录。
+
+~~~bash
+"${bind4[@]}" "$M/field.py" --profile gaps --native --runs 12 "${external[@]}" \
+  --dll "$F/field/Mutation" --out "$F/field-gaps"
+python3 -B "$M/field.py" --verify "$F/field-gaps"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$F/field-gaps" --out "$F/field-gaps/$t.csv"
+  python3 -B "$M/field_$t.py" --root "$F/field-gaps" --verify "$F/field-gaps/$t.csv"
+done
+~~~
+
+核验 144 个进程、6,912 批、1,180 条逐项目比较。报告两种配置各自的首次和后续结果。写入到读完的时间不含导入阶段，预先调度成本另看整程和组合对照。任一正确性校验失败时不作该组性能判断。保留不同硬件和系统下的反例，不以 Windows 绝对耗时作 Linux 通过标准。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

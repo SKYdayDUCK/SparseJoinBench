@@ -1,0 +1,58 @@
+{
+  "source": "879c410533cfc69ce2bccbfec137cb835af27166",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-p:IntermediateOutputPath=obj/field-native/",
+    "-p:OutputPath=bin/field-native/"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#单缺口布局和首次并行查询",
+  "start_utc": "2026-12-30T09:41:16.0739529Z",
+  "end_utc": "2026-12-30T09:41:25.4575604Z",
+  "entry_sha256": "5197b612490889b81f4d33af78cb92782e52e77e6c2eed90b9a3e9ddd021c3a6",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 192,
+  "notes": "1,024 行预热，刷新、十遍扫描、点查和首次读取编号分段计时。分配按当前线程记录。"
+}

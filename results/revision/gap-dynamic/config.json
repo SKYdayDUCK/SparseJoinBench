@@ -1,0 +1,220 @@
+{
+  "engines": [
+    "before_auto",
+    "after_auto",
+    "before_serial",
+    "after_serial"
+  ],
+  "groups": {
+    "before_auto": {
+      "entry": "before",
+      "args": [
+        "four",
+        "default",
+        "trace"
+      ],
+      "sha256": "4bf48c632a1ce784e75ea53bf4d0fe3d913e236a9dcb548985a1a1241b92dd6d"
+    },
+    "after_auto": {
+      "entry": "after",
+      "args": [
+        "four",
+        "default",
+        "trace"
+      ],
+      "sha256": "2f8f53fca3a0894b771a7414c5c731bae66273443f9387d30c236789ffa77299"
+    },
+    "before_serial": {
+      "entry": "before",
+      "args": [
+        "four",
+        "serial",
+        "trace"
+      ],
+      "sha256": "4bf48c632a1ce784e75ea53bf4d0fe3d913e236a9dcb548985a1a1241b92dd6d"
+    },
+    "after_serial": {
+      "entry": "after",
+      "args": [
+        "four",
+        "serial",
+        "trace"
+      ],
+      "sha256": "2f8f53fca3a0894b771a7414c5c731bae66273443f9387d30c236789ffa77299"
+    }
+  },
+  "native": true,
+  "cpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "runs": 24,
+  "order": [
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ],
+    [
+      "before_auto",
+      "after_auto",
+      "after_serial",
+      "before_serial"
+    ],
+    [
+      "after_auto",
+      "before_serial",
+      "before_auto",
+      "after_serial"
+    ],
+    [
+      "before_serial",
+      "after_serial",
+      "after_auto",
+      "before_auto"
+    ],
+    [
+      "after_serial",
+      "before_auto",
+      "before_serial",
+      "after_auto"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "before": "4bf48c632a1ce784e75ea53bf4d0fe3d913e236a9dcb548985a1a1241b92dd6d",
+    "after": "2f8f53fca3a0894b771a7414c5c731bae66273443f9387d30c236789ffa77299"
+  }
+}

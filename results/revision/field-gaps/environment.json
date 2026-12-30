@@ -1,0 +1,65 @@
+{
+  "source": "5e0c4140df015608bb8ee7edfc3fe20b78e00276",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-p:IntermediateOutputPath=obj/field-native/",
+    "-p:OutputPath=bin/field-native/"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#单缺口布局和首次并行查询",
+  "start_utc": "2026-12-30T09:49:33.0941949Z",
+  "end_utc": "2026-12-30T09:59:50.6716925Z",
+  "entry_sha256": "7bcdbd1728381a5d1ab741cf5fb11e2806d7e40bffbde5d289b946da52606611",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 144,
+  "batches": 6912,
+  "notes": "按父进程亲和性启动，未逐项采集外部进程掩码。Bevy 与 Specs 仍请求 16 个线程。两个库内配置都保留世界同步，PreparedGap 在加载期间准备并行调度。",
+  "profile": "gaps",
+  "pairs": 1180,
+  "upstream_versions": "../field-builds.json",
+  "prior_config": "../field-four/config.json",
+  "node": "24.24.0",
+  "dotnet_host": "11.0.1"
+}
