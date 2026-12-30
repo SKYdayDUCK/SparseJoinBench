@@ -1,0 +1,61 @@
+{
+  "source": "71bd172ee5c888a84729dcfcdaf666a1d0b54c32",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#复核批写时的重入成本",
+  "start_utc": "2026-12-30T07:48:25.8448749Z",
+  "end_utc": "2026-12-30T07:48:30.5167440Z",
+  "entry_sha256": {
+    "before": "d4b34d7220dd014a5b3f558c5c3994d1c4624abf39970177fde8a2822a194b73",
+    "after": "38ec82fad86ee89f1e49d362e956bf2c8a91f1bd7d7594f201018fc694d777bf"
+  },
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 200,
+  "comparison_script_source": "2cea8e902bbc49632e340a50d25ecb13458032be",
+  "candidate_patch": "../../../experiments/WorldAccess/batch-entered.patch",
+  "notes": "before 使用 source 指向的基线。after 在同一基线上只应用 candidate_patch。额外记录的是驱动 compare.py 所属提交。"
+}

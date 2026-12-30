@@ -291,6 +291,106 @@ done
 - 已发布的向量循环实验核验 192 个进程和 9,216 批。若本机支持 AVX-512F，可[对照两份构建](experiments/Mutation/dense.md#将编号选择移到向量循环之前)。其他机器只需回放该组。
 - 十方每批 144 个进程、6,912 批、1,180 行逐对比较、118 行逐轮剔除和 144 行最慢步骤。若外部入口齐全，首先执行 `runids`，再执行 `rangeids`，两批的外部程序应保持一致。分开报告同轮与中位数结果，保留异常慢轮。外部工具链缺失时单列缺口，继续其余测试。
 
+## 四核运行和默认同步
+
+[四核报告](results/FOUR_CPU.md)区分逻辑 CPU、计算分区和写入线程。先在 Linux 允许的 CPU 集合中选出分属不同物理核的四个编号，记录插槽与核心。虚拟机未暴露拓扑时标为未知。可用逻辑 CPU 或实际配额不足四个时仍可离线核验。不要用 `DOTNET_PROCESSOR_COUNT` 代替亲和性。
+
+同时查看进程的 cgroup 路径和挂载点。在 cgroup v2 中，从进程所属目录逐级向上检查可见的 `cpu.max`，记录每一级有限的配额和周期，换算为核数后取最小值。v1 对应的文件是 `cpu.cfs_quota_us` 和 `cpu.cfs_period_us`。根目录的数值只是参考。若上级限制不可见，请把实际配额标为未知，并列出已知限制。
+
+~~~bash
+python3 -c 'import os; print(sorted(os.sched_getaffinity(0)))'
+lscpu -e=CPU,CORE,SOCKET,ONLINE
+cat /proc/self/cgroup
+grep -E ' - cgroup2? ' /proc/self/mountinfo || true
+cat /sys/fs/cgroup/cpu.max 2>/dev/null || true
+D=results/revision
+M=experiments/Mutation
+python3 -B "$M/four.py" --verify "$D/four-budget"
+python3 -B "$M/four.py" --verify "$D/four-waits"
+python3 -B "$M/four.py" --verify "$D/four-auto"
+for variant in batch-owner batch-entered; do
+  python3 -B experiments/WorldAccess/compare.py --verify "$D/$variant"
+done
+python3 -B experiments/WorldAccess/run.py --verify "$D/world-access"
+python3 -B experiments/DefaultLayout/run.py --verify "$D/default-layout"
+python3 -B "$M/field.py" --verify "$D/field-four"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$D/field-four" --verify "$D/field-four/$t.csv"
+done
+~~~
+
+以下另跑一批。把 `CPUS` 改为上面查到的四个编号。ARM64 主机把 `RID` 换成 `linux-arm64`。用当前提交重新构建并独立报告。复现历史版本时按各目录 `environment.json` 中的 `source` 检出源码。
+
+~~~bash
+set -euo pipefail
+CPUS=0,2,4,6
+RID=linux-x64
+F="$(mktemp -d)"
+M=experiments/Mutation
+bind4=(python3 -B "$M/four_affinity.py" --cpus "$CPUS" -- python3 -B)
+for project in Mutation WorldAccess DefaultLayout; do
+  dotnet publish "experiments/$project/$project.csproj" -c Release -f net8.0 -r "$RID" \
+    --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true \
+    -p:IlcInstructionSet=native -p:IntermediateOutputPath=obj/field-native/ \
+    -p:OutputPath=bin/field-native/ -o "$F/bin/$project"
+  sha256sum "$F/bin/$project/$project"
+done
+"${bind4[@]}" "$M/four.py" --exe "$F/bin/Mutation/Mutation" --out "$F/four-budget"
+"${bind4[@]}" "$M/four.py" --waits --exe "$F/bin/Mutation/Mutation" --out "$F/four-waits"
+"${bind4[@]}" "$M/four.py" --auto-wait --exe "$F/bin/Mutation/Mutation" --out "$F/four-auto"
+"${bind4[@]}" experiments/WorldAccess/run.py --exe "$F/bin/WorldAccess/WorldAccess" --out "$F/world-access"
+python3 -B "$M/four.py" --verify "$F/four-budget"
+python3 -B "$M/four.py" --verify "$F/four-waits"
+python3 -B "$M/four.py" --verify "$F/four-auto"
+python3 -B experiments/WorldAccess/run.py --verify "$F/world-access"
+"${bind4[@]}" experiments/DefaultLayout/run.py --exe "$F/bin/DefaultLayout/DefaultLayout" --out "$F/default-layout"
+python3 -B experiments/DefaultLayout/run.py --verify "$F/default-layout"
+~~~
+
+按[十方入口表](experiments/Mutation/field.md#采集与离线复核)在同一 Bash 会话中定义 `external` 数组。入口齐全后执行下列命令。保留各项目适配器的任务池配置。
+
+~~~bash
+"${bind4[@]}" "$M/field.py" --profile four --native --runs 12 "${external[@]}" \
+  --dll "$F/bin/Mutation/Mutation" --out "$F/field-four"
+python3 -B "$M/field.py" --verify "$F/field-four"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$F/field-four" --out "$F/field-four/$t.csv"
+  python3 -B "$M/field_$t.py" --root "$F/field-four" --verify "$F/field-four/$t.csv"
+done
+~~~
+
+- 分区、固定等待与自动等待各 192 个进程、9,216 批。逐步命中数与校验和应相同。分别报告进程总耗时、CPU 时间、峰值、从初始化到首个结果，以及 4 和 5 分区的同轮差值。
+- 默认布局覆盖 4,096 行和 1,048,576 行各四种分布，共 192 个进程，48 条汇总。命中数、十次校验和及编号和逐组一致。分开报告刷新分配和首次访问 `Block.Ids` 追加的分配。
+- 写入共 100 个进程。旧快照仍为 0，新值为 65,536，均命中 4,096 行。逐次更新的版本增量须为 65,536，合并加法的 `local` 须为 256。分别报告写入与刷新。合并会改变中间状态，排除在同工作量排名外。
+- 十方共 144 个进程、6,912 批。逐对表 1,180 行，逐轮剔除表 118 行，最慢步骤表 144 行。保留入口摘要、命中数、批次校验和及慢轮，逐项报告默认配置相对外部实现的差距。
+
+### 复核批写时的重入成本
+
+[批写对照脚本](experiments/WorldAccess/compare.py)需要两份不同的程序。以下在输出目录从同一提交导出三份干净源码，只对其中两份应用各自的实验改动。沿用前文定义的 `F`、`RID` 和 `bind4`。
+
+~~~bash
+for variant in before batch-owner batch-entered; do
+  dest="$F/src-$variant"
+  mkdir "$dest"
+  git archive 71bd172ee5c888a84729dcfcdaf666a1d0b54c32 src/SparseJoin tests/SparseJoin.Tests experiments/WorldAccess README.md | tar -xf - -C "$dest"
+  if [[ "$variant" != before ]]; then
+    git -C "$dest" apply "$PWD/experiments/WorldAccess/$variant.patch"
+  fi
+  dotnet run -c Release --project "$dest/tests/SparseJoin.Tests"
+  dotnet publish "$dest/experiments/WorldAccess/WorldAccess.csproj" -c Release -f net8.0 -r "$RID" \
+    --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true \
+    -p:IlcInstructionSet=native -p:IntermediateOutputPath=obj/field-native/ \
+    -p:OutputPath=bin/field-native/ -o "$F/bin-$variant"
+done
+for variant in batch-owner batch-entered; do
+  "${bind4[@]}" experiments/WorldAccess/compare.py --before "$F/bin-before/WorldAccess" \
+    --after "$F/bin-$variant/WorldAccess" --out "$F/$variant"
+  python3 -B experiments/WorldAccess/compare.py --verify "$F/$variant"
+done
+~~~
+
+每次对照有 20 轮、200 个进程、10 项汇总。五种写入模式各自按同轮比较，两批各用自己的基线。逐条确认值、命中数和版本变化，不能以减少写入次数替代同一批内的锁优化。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

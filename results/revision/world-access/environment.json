@@ -1,0 +1,56 @@
+{
+  "source": "98e1646be65a436106e5a3a24437e929de4abcff",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#四核运行和默认同步",
+  "start_utc": "2026-12-30T07:36:36.4413669Z",
+  "end_utc": "2026-12-30T07:36:38.7484654Z",
+  "entry_sha256": "59d8b140ab17139d7946b06046bde1f03a40b37d8fbd1d4b4b0c1c3110024f1c",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 100,
+  "notes": "五组各 20 轮。local 每 256 次加一只提交一次加 256，不进入配对排名。"
+}

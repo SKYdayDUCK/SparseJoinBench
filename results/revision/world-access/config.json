@@ -1,0 +1,209 @@
+{
+  "sha256": "59d8b140ab17139d7946b06046bde1f03a40b37d8fbd1d4b4b0c1c3110024f1c",
+  "cpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "runs": 20,
+  "order": [
+    [
+      "single",
+      "safe",
+      "local",
+      "four",
+      "batch"
+    ],
+    [
+      "safe",
+      "four",
+      "single",
+      "batch",
+      "local"
+    ],
+    [
+      "four",
+      "batch",
+      "safe",
+      "local",
+      "single"
+    ],
+    [
+      "batch",
+      "local",
+      "four",
+      "single",
+      "safe"
+    ],
+    [
+      "local",
+      "single",
+      "batch",
+      "safe",
+      "four"
+    ],
+    [
+      "batch",
+      "four",
+      "local",
+      "safe",
+      "single"
+    ],
+    [
+      "local",
+      "batch",
+      "single",
+      "four",
+      "safe"
+    ],
+    [
+      "single",
+      "local",
+      "safe",
+      "batch",
+      "four"
+    ],
+    [
+      "safe",
+      "single",
+      "four",
+      "local",
+      "batch"
+    ],
+    [
+      "four",
+      "safe",
+      "batch",
+      "single",
+      "local"
+    ],
+    [
+      "single",
+      "safe",
+      "local",
+      "four",
+      "batch"
+    ],
+    [
+      "safe",
+      "four",
+      "single",
+      "batch",
+      "local"
+    ],
+    [
+      "four",
+      "batch",
+      "safe",
+      "local",
+      "single"
+    ],
+    [
+      "batch",
+      "local",
+      "four",
+      "single",
+      "safe"
+    ],
+    [
+      "local",
+      "single",
+      "batch",
+      "safe",
+      "four"
+    ],
+    [
+      "batch",
+      "four",
+      "local",
+      "safe",
+      "single"
+    ],
+    [
+      "local",
+      "batch",
+      "single",
+      "four",
+      "safe"
+    ],
+    [
+      "single",
+      "local",
+      "safe",
+      "batch",
+      "four"
+    ],
+    [
+      "safe",
+      "single",
+      "four",
+      "local",
+      "batch"
+    ],
+    [
+      "four",
+      "safe",
+      "batch",
+      "single",
+      "local"
+    ]
+  ],
+  "groups": {
+    "single": {
+      "args": [
+        "single"
+      ],
+      "writers": 1,
+      "concurrency": "SingleWriter",
+      "batch_size": 1,
+      "increment": 1,
+      "version_delta": 65536
+    },
+    "safe": {
+      "args": [
+        "safe"
+      ],
+      "writers": 1,
+      "concurrency": "Synchronized",
+      "batch_size": 1,
+      "increment": 1,
+      "version_delta": 65536
+    },
+    "four": {
+      "args": [
+        "four"
+      ],
+      "writers": 4,
+      "concurrency": "Synchronized",
+      "batch_size": 1,
+      "increment": 1,
+      "version_delta": 65536
+    },
+    "batch": {
+      "args": [
+        "batch"
+      ],
+      "writers": 4,
+      "concurrency": "Synchronized",
+      "batch_size": 256,
+      "increment": 1,
+      "version_delta": 65536
+    },
+    "local": {
+      "args": [
+        "local"
+      ],
+      "writers": 4,
+      "concurrency": "Synchronized",
+      "batch_size": 1,
+      "increment": 256,
+      "version_delta": 256
+    }
+  },
+  "hits": 4096,
+  "old_value": 0,
+  "new_value": 65536,
+  "reference": "safe",
+  "protocol_sha256": "ca3ee655b178ecffdc6ca3eebca7fd6d0adb164d58fa2face356da7328ecf2c4"
+}

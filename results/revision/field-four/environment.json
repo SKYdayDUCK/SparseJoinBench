@@ -1,0 +1,62 @@
+{
+  "source": "98e1646be65a436106e5a3a24437e929de4abcff",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#四核运行和默认同步",
+  "start_utc": "2026-12-30T07:24:11.1903110Z",
+  "end_utc": "2026-12-30T07:34:19.5775203Z",
+  "entry_sha256": "795570af53050f36bf642ef2651b995efb87010893c4199eb6db4e87e02782ab",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 144,
+  "batches": 6912,
+  "pairs": 1180,
+  "upstream_versions": "../field-builds.json",
+  "prior_config": "../field-runids/config.json",
+  "node": "24.24.0",
+  "dotnet_host": "11.0.1",
+  "notes": "启动器设置父进程亲和性，按继承规则启动子进程。未逐个采集外部进程掩码。Bevy、Specs 适配器仍各请求 16 个线程。外部入口与依赖 15 项摘要中有 14 项与 field-runids 相同，Node.js 的摘要有变化。两轮的输入顺序、命中数和校验和逐行一致，性能仅作同批比较。"
+}

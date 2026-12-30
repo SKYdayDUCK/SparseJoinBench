@@ -1,0 +1,345 @@
+{
+  "engines": [
+    "auto4",
+    "auto5",
+    "fixed4",
+    "fixed5",
+    "sleep4",
+    "sleep5",
+    "adapt4",
+    "adapt5"
+  ],
+  "groups": {
+    "auto4": [
+      "four",
+      "auto4",
+      "trace"
+    ],
+    "auto5": [
+      "four",
+      "auto5",
+      "trace"
+    ],
+    "fixed4": [
+      "four",
+      "fixed4",
+      "trace"
+    ],
+    "fixed5": [
+      "four",
+      "fixed5",
+      "trace"
+    ],
+    "sleep4": [
+      "four",
+      "sleep4",
+      "trace"
+    ],
+    "sleep5": [
+      "four",
+      "sleep5",
+      "trace"
+    ],
+    "adapt4": [
+      "four",
+      "adapt4",
+      "trace"
+    ],
+    "adapt5": [
+      "four",
+      "adapt5",
+      "trace"
+    ]
+  },
+  "native": true,
+  "cpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "runs": 24,
+  "order": [
+    [
+      "auto4",
+      "auto5",
+      "adapt5",
+      "fixed4",
+      "adapt4",
+      "fixed5",
+      "sleep5",
+      "sleep4"
+    ],
+    [
+      "auto5",
+      "fixed4",
+      "auto4",
+      "fixed5",
+      "adapt5",
+      "sleep4",
+      "adapt4",
+      "sleep5"
+    ],
+    [
+      "fixed4",
+      "fixed5",
+      "auto5",
+      "sleep4",
+      "auto4",
+      "sleep5",
+      "adapt5",
+      "adapt4"
+    ],
+    [
+      "fixed5",
+      "sleep4",
+      "fixed4",
+      "sleep5",
+      "auto5",
+      "adapt4",
+      "auto4",
+      "adapt5"
+    ],
+    [
+      "sleep4",
+      "sleep5",
+      "fixed5",
+      "adapt4",
+      "fixed4",
+      "adapt5",
+      "auto5",
+      "auto4"
+    ],
+    [
+      "sleep5",
+      "adapt4",
+      "sleep4",
+      "adapt5",
+      "fixed5",
+      "auto4",
+      "fixed4",
+      "auto5"
+    ],
+    [
+      "adapt4",
+      "adapt5",
+      "sleep5",
+      "auto4",
+      "sleep4",
+      "auto5",
+      "fixed5",
+      "fixed4"
+    ],
+    [
+      "adapt5",
+      "auto4",
+      "adapt4",
+      "auto5",
+      "sleep5",
+      "fixed4",
+      "sleep4",
+      "fixed5"
+    ],
+    [
+      "auto4",
+      "auto5",
+      "adapt5",
+      "fixed4",
+      "adapt4",
+      "fixed5",
+      "sleep5",
+      "sleep4"
+    ],
+    [
+      "auto5",
+      "fixed4",
+      "auto4",
+      "fixed5",
+      "adapt5",
+      "sleep4",
+      "adapt4",
+      "sleep5"
+    ],
+    [
+      "fixed4",
+      "fixed5",
+      "auto5",
+      "sleep4",
+      "auto4",
+      "sleep5",
+      "adapt5",
+      "adapt4"
+    ],
+    [
+      "fixed5",
+      "sleep4",
+      "fixed4",
+      "sleep5",
+      "auto5",
+      "adapt4",
+      "auto4",
+      "adapt5"
+    ],
+    [
+      "sleep4",
+      "sleep5",
+      "fixed5",
+      "adapt4",
+      "fixed4",
+      "adapt5",
+      "auto5",
+      "auto4"
+    ],
+    [
+      "sleep5",
+      "adapt4",
+      "sleep4",
+      "adapt5",
+      "fixed5",
+      "auto4",
+      "fixed4",
+      "auto5"
+    ],
+    [
+      "adapt4",
+      "adapt5",
+      "sleep5",
+      "auto4",
+      "sleep4",
+      "auto5",
+      "fixed5",
+      "fixed4"
+    ],
+    [
+      "adapt5",
+      "auto4",
+      "adapt4",
+      "auto5",
+      "sleep5",
+      "fixed4",
+      "sleep4",
+      "fixed5"
+    ],
+    [
+      "auto4",
+      "auto5",
+      "adapt5",
+      "fixed4",
+      "adapt4",
+      "fixed5",
+      "sleep5",
+      "sleep4"
+    ],
+    [
+      "auto5",
+      "fixed4",
+      "auto4",
+      "fixed5",
+      "adapt5",
+      "sleep4",
+      "adapt4",
+      "sleep5"
+    ],
+    [
+      "fixed4",
+      "fixed5",
+      "auto5",
+      "sleep4",
+      "auto4",
+      "sleep5",
+      "adapt5",
+      "adapt4"
+    ],
+    [
+      "fixed5",
+      "sleep4",
+      "fixed4",
+      "sleep5",
+      "auto5",
+      "adapt4",
+      "auto4",
+      "adapt5"
+    ],
+    [
+      "sleep4",
+      "sleep5",
+      "fixed5",
+      "adapt4",
+      "fixed4",
+      "adapt5",
+      "auto5",
+      "auto4"
+    ],
+    [
+      "sleep5",
+      "adapt4",
+      "sleep4",
+      "adapt5",
+      "fixed5",
+      "auto4",
+      "fixed4",
+      "auto5"
+    ],
+    [
+      "adapt4",
+      "adapt5",
+      "sleep5",
+      "auto4",
+      "sleep4",
+      "auto5",
+      "fixed5",
+      "fixed4"
+    ],
+    [
+      "adapt5",
+      "auto4",
+      "adapt4",
+      "auto5",
+      "sleep5",
+      "fixed4",
+      "sleep4",
+      "fixed5"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "58f1d6a364e9a3e3751d9bc5ed18f0f32155f9f821087a86186e3ae9e694b4e8"
+  },
+  "auto_wait": true,
+  "wait_modes": {
+    "auto4": "Auto",
+    "auto5": "Auto",
+    "fixed4": "Timed500",
+    "fixed5": "Timed500",
+    "sleep4": "Park",
+    "sleep5": "Park",
+    "adapt4": "Adaptive",
+    "adapt5": "Adaptive"
+  },
+  "max_workers": 5,
+  "min_rows_per_worker": {
+    "auto4": 240000,
+    "auto5": 200000,
+    "fixed4": 240000,
+    "fixed5": 200000,
+    "sleep4": 240000,
+    "sleep5": 200000,
+    "adapt4": 240000,
+    "adapt5": 200000
+  }
+}

@@ -1,0 +1,42 @@
+diff --git a/src/SparseJoin/World.cs b/src/SparseJoin/World.cs
+--- a/src/SparseJoin/World.cs
++++ b/src/SparseJoin/World.cs
+@@ -57,4 +57,5 @@ public sealed class World
+     private int liveCount;
+     private long publishedVersion;
++    private Thread? batchOwner;
+     internal object Identity { get; } = new();
+     internal object? SyncRoot { get; }
+@@ -78,5 +79,11 @@ public sealed class World
+     }
+
+-    internal AccessScope Enter() => new(SyncRoot);
++    internal AccessScope Enter()
++    {
++        if (SyncRoot == null) return default;
++        var owner = Volatile.Read(ref batchOwner);
++        if (owner != null && ReferenceEquals(owner, Thread.CurrentThread)) return default;
++        return new AccessScope(SyncRoot);
++    }
+
+     /// <summary>创建时选定的并发模式。</summary>
+@@ -153,4 +160,18 @@ public sealed class World
+         ArgumentNullException.ThrowIfNull(write);
+         using var guard = Enter();
+-        write(this);
++        // 仅最外层批写在持锁期间标记当前线程。进入后标记仍存在时，只可能是同线程嵌套。
++        if (SyncRoot == null || batchOwner != null)
++        {
++            write(this);
++            return;
++        }
++        Volatile.Write(ref batchOwner, Thread.CurrentThread);
++        try
++        {
++            write(this);
++        }
++        finally
++        {
++            Volatile.Write(ref batchOwner, null);
++        }
+     }

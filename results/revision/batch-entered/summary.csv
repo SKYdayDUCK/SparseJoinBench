@@ -1,0 +1,11 @@
+mode,metric,before_median,after_median,paired_delta_median,wins,ties,losses
+single,write_ns,436850.0,411350.0,-35150.0,16,0,4
+single,refresh_ns,1700.0,1350.0,-450.0,13,1,6
+safe,write_ns,807250.0,916550.0,123650.0,6,0,14
+safe,refresh_ns,1650.0,1750.0,50.0,9,1,10
+four,write_ns,1827150.0,2376000.0,559000.0,0,0,20
+four,refresh_ns,1800.0,1750.0,0.0,8,3,9
+batch,write_ns,1762500.0,858150.0,-878300.0,20,0,0
+batch,refresh_ns,2000.0,1850.0,0.0,9,3,8
+local,write_ns,46450.0,61200.0,12400.0,8,0,12
+local,refresh_ns,1400.0,1500.0,150.0,5,1,14

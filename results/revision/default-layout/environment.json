@@ -1,0 +1,56 @@
+{
+  "source": "71bd172ee5c888a84729dcfcdaf666a1d0b54c32",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#四核运行和默认同步",
+  "start_utc": "2026-12-30T07:39:30.6614858Z",
+  "end_utc": "2026-12-30T07:39:39.6947296Z",
+  "entry_sha256": "c5b0f3835459953431a0855318514824afad0a15b0bad4c8938e4c169b321935",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 192,
+  "notes": "12 轮各 16 个进程。相同程序的新默认和三项旧布局设置，串行计算并单独测量首次取编号。"
+}

@@ -1,0 +1,58 @@
+{
+  "source": "2cea8e902bbc49632e340a50d25ecb13458032be",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#四核运行和默认同步",
+  "start_utc": "2026-12-30T07:44:52.7831309Z",
+  "end_utc": "2026-12-30T07:45:38.3287700Z",
+  "entry_sha256": "58f1d6a364e9a3e3751d9bc5ed18f0f32155f9f821087a86186e3ae9e694b4e8",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "current_config": "config.json",
+  "processes": 192,
+  "batches": 9216,
+  "paired_metrics": 2100,
+  "notes": "固定上限五分区，每分区最低行数 240000 或 200000，分别得到四或五个实际分区。"
+}

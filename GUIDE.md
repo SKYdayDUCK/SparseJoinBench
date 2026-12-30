@@ -4,6 +4,10 @@
 
 ## 1　接入项目
 
+首选默认配置。世界负责同步，查询负责选择刷新和索引方式，`Snapshot.Sum` 根据行数与可见处理器决定分区数。无需自行创建线程。多线程需要共同完成读改写时，请先看第 6 节的批量写入示例。
+
+从旧版升级时留意三处差异。原有构造函数现在会同步访问同一世界，不能在回调中等待其他线程访问这个世界。查询默认用连续区间存编号、自适应定位，并复用代次相同的满块数组。原来依赖刷新时分配编号的应用可以指定 `IdStorageMode.Explicit`、`LookupMode.Rank` 和 `ShareGenerationVectors = false`。此外，`Sum` 未指定工作线程上限时，默认上限从 16 降至 8。可显式传入正数覆盖。
+
 库面向 .NET 8，使用 C# 12 编译，无第三方运行时依赖。从仓库根目录运行示例和测试。
 
 ~~~powershell
@@ -75,8 +79,11 @@ var totalHp = new IncrementalSum(block =>
 });
 var before = combatQuery.Refresh();
 long initialHp = totalHp.Sum(before);
-world.Set(warrior, hp, new Health(65, 100));
-combatQuery.Refresh();
+world.WriteBatch(w =>
+{
+    w.Set(warrior, hp, new Health(65, 100));
+    combatQuery.Refresh();
+});
 var after = combatQuery.Capture();
 if (!before.TryGet(warrior, hp, out var oldHp) || !after.TryGet(warrior, hp, out var newHp))
     throw new InvalidOperationException("战士未进入战斗快照。");
@@ -130,7 +137,7 @@ int count = counter.CountMatches();
 int rebuilt = counter.LastRecomputedBlocks;
 ~~~
 
-`BuildCounter(simd: true)` 冻结筛选条件，忽略投影。由同一写者串行操作计数器、世界和交集缓存。首次计数计算所有块。同一世界版本直接返回总数，版本改变后只重算筛选列成员发生变化的块。仅改值不会触发重算。计数器不发布快照。`counter.Clear()` 只清空自身结果，下次重算全部块。外部交集缓存释放后即使世界版本未变，计数也会抛出异常。
+`BuildCounter(simd: true)` 冻结筛选条件，忽略投影。默认模式下，计数器与世界、交集缓存由同一把锁保护。首次计数计算所有块。同一世界版本直接返回总数，版本改变后只重算筛选列成员发生变化的块。仅改值不会触发重算。计数器不发布快照。`counter.Clear()` 只清空自身结果，下次重算全部块。外部交集缓存释放后即使世界版本未变，计数也会抛出异常。
 
 ### 怎样决定缓存什么
 
@@ -154,8 +161,11 @@ var query = world.Select(pos, vel, hp, atk, def)
         RebuildThreshold = 0.65,
         ShareColumns = true,
         ReusePreviousLayout = false,
-        Lookup = LookupMode.Rank,
-        IdStorage = IdStorageMode.Explicit,
+        ShareGenerationVectors = true,
+        ShareSourcePages = false,
+        ReuseUnchangedPages = false,
+        Lookup = LookupMode.Adaptive,
+        IdStorage = IdStorageMode.Contiguous,
         Simd = true
     });
 ~~~
@@ -169,7 +179,7 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `RefreshMode.Adaptive` | 成员关系有变化且涉及的块占比达到阈值时全量重建，否则采用增量刷新。阈值可设为 0 到 1 |
 | `ShareColumns` | 开启后，如果块内的实体 ID 和代次没变，沿用该块未修改的列。关闭后改动块会复制全部投影列 |
 | `ReusePreviousLayout` | 默认关闭。增量刷新时可为每个块保留上一种不同的成员组合。需要启用 `ShareColumns`。选用全量刷新时不建立这份记录 |
-| `IdStorage` | 默认逐行保存编号。可选[连续区间](#何时可以省下整列实体编号)，省略编号数组的块始终按偏移定位 |
+| `IdStorage` | 默认用[连续区间](#何时可以省下整列实体编号)，省略编号数组的块始终按偏移定位 |
 | `LookupMode.Rank` | 用位图、每 64 位的前缀计数和 PopCount 定位 |
 | `LookupMode.Dense` | 非空块分配每 ID 一个整数的下标表，适合频繁随机点查 |
 | `LookupMode.BinarySearch` | 在已有的 ID 数组中二分，不分配查找表 |
@@ -228,13 +238,13 @@ for (int i = 0; i < view.BlockCount; i++)
 
 | `IdStorageMode` | 哪些块省略编号数组 | 适合先试的场景 |
 | --- | --- | --- |
-| `Explicit`（默认） | 无 | 下游固定要拿 `Block.Ids` 或编号交错缺失 |
+| `Explicit` | 无 | 下游固定要拿 `Block.Ids` 或编号交错缺失 |
 | `FullBlocks` | 有效编号全部命中，包括末尾不足一块的部分 | 大部分块完整，其余块经常出现多个缺口 |
-| `Contiguous` | 任何非空且连续的命中区间，包括单行 | 过滤经常去掉块的开头或末尾 |
+| `Contiguous`（默认） | 任何非空且连续的命中区间，包括单行 | 过滤经常去掉块的开头或末尾 |
 
 省略数组的块直接按偏移查找，优先于 `Lookup`。其余块按 `Lookup` 建索引。编号相同的两个实体可能属于不同代，快照仍然按行记录代次。延迟写回时用 `block.GetEntity(row)` 获取带代次的句柄。
 
-**第一次访问 `block.Ids` 会改变分配时机。** 若省略了编号数组，该属性要先把整个区间展开，之后共享这一行布局的快照可沿用同一个数组。多个线程争用首次读取时，可能各自创建临时数组，只有一个完整数组会发布。预先读取全部块的 `Ids` 可能用掉刷新阶段省下的全部编号空间。仅取单行编号、句柄、代次或执行 `Int32Kernels.Checksum`、`Int32Wide.Checksum` 都不需要展开。用 [4,096 行与百万行的对照](results/IMPLICIT_IDS.md)判断你的场景是否值得启用。
+**第一次访问 `block.Ids` 会改变分配时机。** 若省略了编号数组，该属性要先把整个区间展开，之后共享这一行布局的快照可沿用同一个数组。多个线程同时首次读取时，只由一个线程展开，等待范围限于这份行布局。缓存就绪后直接读取。预先读取全部块的 `Ids` 可能用掉刷新阶段省下的全部编号空间。仅取单行编号、句柄、代次或执行 `Int32Kernels.Checksum`、`Int32Wide.Checksum` 都不需要展开。用 [4,096 行与百万行的对照](results/IMPLICIT_IDS.md)判断是否需要显式保存数组。
 
 ## 5　替换业务计算
 
@@ -250,29 +260,56 @@ long healthSum = after.Sum(block =>
 }, ExecutionMode.Auto, maxWorkers: 8, minRowsPerWorker: 65536);
 ~~~
 
-`Sum` 对每块调用一次函数，包括空块，按 64 位整数回绕求和。默认 `Auto` 按命中数除以 65,536 向下取整，并受块数、可见处理器和默认 16 的上限约束。少于两个分区时串行计算。可显式指定 `Serial` 或 `Parallel`。并行回调必须可重入，不要修改外部共享状态。需要其他归约、浮点累加或特殊顺序时，直接用 `GetBlock(i)` 循环即可。
+`Sum` 对每块调用一次函数，包括空块，按 64 位整数回绕求和。默认 `Auto` 按命中数除以 65,536 向下取整，并受块数、可见处理器和默认 8 的上限约束。少于两个分区时串行计算。可显式指定 `Serial` 或 `Parallel`。并行回调必须可重入，不要修改外部共享状态。需要其他归约、浮点累加或特殊顺序时，直接用 `GetBlock(i)` 循环即可。
 
 内置 `Int32Kernels.Checksum` 仅用于三个整数列的示范计算。它在硬件支持时使用 AVX2，尾部和不支持 AVX2 的处理器走标量路径。用户定义的函数需要自己决定如何向量化。
 
 ## 6　并发和生命周期
 
-1. 让一个写者串行操作 `World`、构造器、缓存、`CountMatches` 和 `Refresh`。先完成整批改变，再刷新。第一次刷新后才向读者提供查询对象。
-2. 读者通过 `Capture()` 获取引用，一次任务只取一次。即使写者销毁并复用同一个 ID，旧快照也继续引用自己的数据。多条查询各自发布，若要求它们跨查询同版本，由上层在所有刷新结束后一次发布包含多份快照的对象。
-3. `block.GetEntity(row)` 返回该行的世界身份、ID 与代次。在写者处理延迟命令时用 `world.IsAlive(entity)` 核实。不要只保留 ID，也不要在读线程直接访问可变世界。
-4. 释放读者引用后，旧块由 .NET 垃圾回收器回收。保留大量旧版本会增加内存占用。注意列句柄本身引用所属世界。
+**直接用默认的 `World`、`Build()` 和 `snapshot.Sum(compute)`。** 同一个世界的可变操作按拿到锁的次序执行。不同世界各有自己的锁。查询发布完成后，读者用 `Capture()` 取得一份快照，在整个任务中持有它。读者可以同时遍历不同版本，也可以共用同一个版本。
 
-世界的容量在创建时固定，ID 在 `[0, capacity)` 范围内。外部 ID 跨度很大时，先映射到紧凑的本地 ID。包含引用类型的组件可在此处存储数值字段或资源索引，字符串和对象留在上层。
+| 需求 | 该怎样做 |
+| --- | --- |
+| 读取已发布的数据 | 至少先调用一次 `Refresh()`。之后 `Capture()` 直接取出发布的引用，无需等待世界锁。持有旧引用的读者仍看到旧值 |
+| 写入、读取当前值、计数或刷新 | 采用默认的 `WorldConcurrency.Synchronized`。创建和销毁实体、读写当前列、修改构造器、维护缓存及刷新查询都受同一个世界锁保护 |
+| 几次操作之间不能插入其他写入或刷新 | 在一次同步 `WriteBatch` 回调中完成。某个调用本身安全，跨调用的条件判断仍可能被打断 |
+| 并行求和 | 使用只读块与固定参数。每次 `Snapshot.Sum` 拥有自己的计算状态。回调共用的可变对象仍需自行同步。需要固定顺序或线程时选 `ExecutionMode.Serial` |
+| 复用计算对象 | `SnapshotWorkers`、`IncrementalSum` 和 `BlockSumBatch` 每个实例同时只允许一位提交者，禁止重入。用完线程组要释放 |
+| 多条查询必须属于同一帧 | 在一批内完成所有写入，再逐条刷新。上层把这些返回值放进同一个不可变对象，在同一批内整体发布。若必须在批外发布，按帧号拒绝过期提交，防止旧帧覆盖新帧。各查询自己的 `Capture()` 仍独立变化 |
 
 ### 什么时候读当前组件
 
-只有世界的单写者能在写入阶段直接读未发布的值。比如当前实体先后扣两次血，第二次扣血要以前一次写回后的生命值为准。可在单写者上使用下面的代码。
+假设生命值为 100，两个线程各扣 5。如果分别调用 `TryGet` 和 `Set`，两个线程可能都读到 100，又都写入 95。每一步都有锁，最后仍少扣一次。用下面的方式把读取、扣减和发布放在一起。另一个线程进入同一段代码时，就会从 95 继续扣到 90。
 
 ~~~csharp
-if (world.TryGet(warrior, hp, out var current))
-    world.Set(warrior, hp, new Health(current.Current - 5, current.Max));
+world.WriteBatch(w =>
+{
+    if (!w.TryGet(warrior, hp, out var current)) return;
+    w.Set(warrior, hp, new Health(current.Current - 5, current.Max));
+    combatQuery.Refresh();
+});
 ~~~
 
-`World.TryGet` 返回值副本，读取本身不推进版本。失效实体、异世界实体或组件缺失时返回 false，值置为默认值。列为 null 或来自其他世界时抛出异常。不要从读者线程调用它。若同一帧所有计算都应以帧初数值为准，改用 `before.TryGet(warrior, hp, out var original)`。两者在同一帧多次写入时会读到不同的值。
+`World.TryGet` 返回当前值副本，不推进版本。失效实体、异世界实体或组件缺失时返回 false，值置为默认值。列为 null 或来自其他世界时抛出异常。若本帧所有计算都应以帧初数值为准，用 `before.TryGet(warrior, hp, out var original)`。延迟命令可用 `block.GetEntity(row)` 保存世界、编号和代次，在写入时核实目标。单独的编号可能已由另一个实体占用。
+
+**批内可以主动发布。** `WriteBatch` 只保证其他线程不能插入受这把锁保护的操作。它不会自动刷新或回滚。若第一步写完就调用 `Refresh()`，其他线程立刻可以捕获这个中间版本。后续抛错时，之前的写入和已发布的版本都会保留。只想发布成品时，先检查参数，再写入，最后刷新一次。`World.Version` 和列的独立统计值可能反映批中的进度，不能据此拼出一致快照。
+
+回调可以在同一线程上再次进入世界。请用同步函数，避免传入 `async` 委托，也不要在锁内等待另一条需要进入同一世界的线程。初始化器和组件变换仍须遵守各自的修改限制。确需跨世界操作时，约定一致的加锁顺序。构造查询前准备好列列表和输入数据，调用期间保持不变。不同线程独立构造查询时，各自创建一个 `Selection`，避免两条链式调用交错。
+
+### 谁来决定命令顺序
+
+例如同一帧先加护盾再扣血，与先扣血再加护盾，结果可能不同。锁能避免两次操作破坏彼此的数据，拿锁顺序由调度决定。需要可复现的仿真时，让权威层按帧号和业务序号排好命令，再由一个执行者应用并发布。仿真和表现读同一份快照。排序和跨系统发布留在应用侧。
+
+只有外层已将**全部可变操作**排好序，才考虑显式省去世界锁。直接读当前值、创建查询、维护缓存和刷新也要遵循这条约定。并发读者仍可使用已发布快照。
+
+~~~csharp
+var controlled = new World(4096, 1024, true, WorldConcurrency.SingleWriter);
+var full = World.CreateDense(4096, 1024, false, WorldConcurrency.SingleWriter);
+~~~
+
+`SingleWriter` 模式下 `WriteBatch` 直接同步执行委托，不提供互斥。四核实测的专用四分区配置也可保留默认同步，详见[四核结果](results/FOUR_CPU.md)。
+
+世界容量固定，编号位于 `[0, capacity)`。若外部编号跨度很大，先映射到紧凑编号。组件可保存数值字段和资源索引，字符串与对象留在上层。释放读者引用后，旧块可以由 .NET 回收。保留许多版本会延长它们的寿命。列句柄也会引用所属世界。
 
 ### 已知当前槽位时怎样改值
 
@@ -292,7 +329,7 @@ readonly record struct Damage(int Amount) : IComponentUpdate<Health>
 
 假设一支箭在第 10 帧锁定编号 7 的战士，到第 20 帧命中时这个编号已经交给了新单位。按编号扣血会伤到新单位。要追踪原来的战士，请保存 `Entity`，用上一节的 `TryGet` 和 `Set` 验证代次。网络回包、异步回调和延迟命令也要区分这两种需求。
 
-只允许写者串行调用。变换抛出异常时，外层更新不写回。如果变换违反约定，在返回前重入并改变了世界版本，库会抛出 `InvalidOperationException`，保留重入操作已经造成的变更。它不会回滚其他操作。
+默认模式下，查找、变换和更新在同一把世界锁内完成。变换抛出异常时，外层更新不写回。如果变换违反约定，在返回前重入并改变了世界版本，库会抛出 `InvalidOperationException`，保留重入操作已经造成的变更。它不会回滚其他操作。
 
 如果要移除这个位置上当前单位的组件，可用 `world.TryRemoveCurrent(7, hp)`。成功时返回 `true` 并推进一次版本。越界、空位和缺少组件都返回 `false`，版本不变。传入空列或其他世界的列会抛出参数异常。若命令针对最初选中的单位，继续用 `Remove(entity, hp)` 验证代次。
 
@@ -400,11 +437,11 @@ Console.WriteLine(after.GetBlock(0).Read(hp)[8]);  // 65
 
 还有一个可以直接沿用原页的情况。移除一个成员时，只要页内还有其他成员，原值的字节可以保留在原槽里。以后恢复完全相同的字节，写者需要补回成员、更新版本和变更记录，但无需写入原数组。对于本来就在页内的成员，写回相同字节也不需要分离。判断依据是实际字节。浮点数的正零和负零需要区分，带填充的结构体可能因填充字节不同而多复制一次。
 
-在写入前后分别读取 `column.CopyOnWriteCount`，两次读数相减就是这段时间该列因写时复制而分离的页数。计数器仅供写者读取。释放页不会回减，首次分配新页也不计数。`AllocatedValueBytes` 只表示当前源列的值槽容量，复制时替换同样长的数组不会让这个数字增加。
+在写入前后分别读取 `column.CopyOnWriteCount`，两次读数相减就是这段时间该列因写时复制而分离的页数。该计数可单独读取，统计整批开销时应避免其他写入者同时更新。释放页不会回减，首次分配新页也不计数。`AllocatedValueBytes` 只表示当前源列的值槽容量，复制时替换同样长的数组不会让这个数字增加。
 
 `ShareColumns` 控制的是同一查询在增量刷新时沿用上一快照的投影列。它与 `ShareSourcePages` 分别控制两条路径。即使按全量模式刷新，也可以选择整页共享。`ColumnsCopied` 只记录刷新时复制的块内投影列数，不含写者分离的页。
 
-`ShareGenerationVectors` 也默认关闭。每个查询最多保留一份满块的代次数组作为参照。若另一满块每一行的代次与参照完全一致，两块可共用这份只读数组，各自的绝对编号仍然独立。某个槽位被销毁并重建后，代次不一致的块单独保存代次。旧句柄不会因此指向新对象。部分命中和短尾块沿用独立数组。
+`ShareGenerationVectors` 默认开启。每个查询最多保留一份满块的代次数组作为参照。若另一满块每一行的代次与参照完全一致，两块可共用这份只读数组，各自的绝对编号仍然独立。某个槽位被销毁并重建后，代次不一致的块单独保存代次。旧句柄不会因此指向新对象。部分命中和短尾块沿用独立数组。
 
 ### 值没有改变时，能否沿用整个快照的块目录
 
@@ -456,9 +493,33 @@ Console.WriteLine(ReferenceEquals(before.GetBlock(0), after.GetBlock(0))); // Tr
 | 使用 .NET 系统线程池 | `new ParallelBlockExecutor(4)` 将并行度限制在 4 以内。按本批工作项数和行数限制并行度，少于两个分区时直接串行，若从线程池线程提交也在当前线程串行完成，避免同步等待同一线程池。其余情况使用 `Parallel.For` |
 | 接入已有调度器 | 实现 `IBlockExecutor.Execute(BlockWork work)`，按下文约定同步完成提交 |
 
+### 已知四个处理器都可用于反复扫描时
+
+先使用默认同步。在调用方固定、实体密集、X 经常改值、Y 和 Z 变化较少时，可以再试下面的组合。这里假设应用已有每个编号对应的三个整型值数组 `xs`、`ys`、`zs`。这段示例展示布局和计算方式。测量程序使用 `InitializeDense` 直接生成数据，并将线程准备与导入重叠，完整时序见[实验入口](experiments/Mutation/Program.cs)。
+
+~~~csharp
+using var workers = new SnapshotWorkers(4);
+var world = World.CreateDense(xs.Length, 256, pageGenerations: true);
+var x = world.ImportDense<int>("X", xs);
+var y = world.ImportDense<int>("Y", ys, 256);
+var z = world.ImportDense<int>("Z", zs, 256);
+var query = world.Select(x, y, z).Build(new QueryOptions
+{
+    ShareSourcePages = true,
+    ReusePreviousLayout = true
+});
+workers.Prepare(4);
+Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
+long result = workers.Sum(query.Refresh(), compute, minRowsPerWorker: 8192);
+~~~
+
+后续各帧复用同一线程组和查询。四个计算分区包含提交者。若游戏还要给渲染、物理等任务留出处理器，可先用 `SnapshotWorkers.ForHost(maxWorkers: 4, reservedProcessors: 1)`。它在四个可见 CPU 上最多用三份，等待方式也会换成 `Adaptive`。已有任务调度器时，应计入嵌套调度的总预算。如果每帧只运行一次小查询，先保留默认 `Sum`，避免额外线程的创建、等待和释放。
+
 ### 复用专用线程
 
 [SnapshotWorkers](src/SparseJoin/SnapshotWorkers.cs) 也提供直接对整个快照求和的 `Sum` 方法。
+
+**构造参数是上限。** 只传 `new SnapshotWorkers(5)` 时，库记下创建时可见的处理器数，每次提交再根据命中行数和块数确定实际分区。例如四个可见处理器上限五分区，实际只算四份时，提交者最多自旋 500 μs 等待完成。实际算五份时，提交者直接挂起等待。每个后台线程首次空闲时使用 500 μs 上限，此后按它刚完成的那批分区数决定接下来的空闲等待。显式指定 `WorkerWaitMode` 会固定策略。`ForHost()` 仍采用工厂指定的预留量和等待方式。
 
 ~~~csharp
 using var workers = new SnapshotWorkers(8);
@@ -490,7 +551,7 @@ using var intermittent = new SnapshotWorkers(
 
 | 等待方式 | 行为 |
 |---|---|
-| `Timed`（默认） | 先自旋，超时后挂起。默认 500 微秒，第三个构造参数 `spinMicroseconds` 可设为 0 到 1,000,000，0 表示直接挂起 |
+| `Timed` | 先自旋，超时后挂起。默认 500 微秒，第三个构造参数 `spinMicroseconds` 可设为 0 到 1,000,000，0 表示直接挂起 |
 | `Park` | 直接进入监视器等待 |
 | `Adaptive` | 短暂自旋，即将让出调度时挂起，单核直接挂起 |
 
@@ -549,7 +610,7 @@ using var sharedHost = SnapshotWorkers.ForHost();
 
 默认最多 16 个分区，按创建时 `Environment.ProcessorCount` 减一计算，最少一个分区，包含提交者。若进程可见 9 个逻辑 CPU，分区上限为 8。可以传入 `maxWorkers`、`reservedProcessors`、`waitMode` 和 `spinMicroseconds`。工厂默认用 Adaptive 等待。预留量只是降低计算上限，不会为其他系统绑定 CPU，也不会随运行时负载调整。
 
-若调用方明确知道作业系统分配的预算，可以继续使用 `new SnapshotWorkers(8, WorkerWaitMode.Park)`。既有构造函数的线程上限和默认等待方式没有改变。工作负载短时需要测量实际唤醒成本，参见[线程预算实验](experiments/WorkerBudget/README.md)。
+若调用方明确知道作业系统分配的预算，可以继续使用 `new SnapshotWorkers(8, WorkerWaitMode.Park)`。显式选择等待方式时，运行时不会再根据分区数调整等待方式。工作负载短时需要测量实际唤醒成本，参见[线程预算实验](experiments/WorkerBudget/README.md)。
 
 ### 编写自己的执行器
 

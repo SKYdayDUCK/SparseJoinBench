@@ -1,0 +1,11 @@
+diff --git a/src/SparseJoin/World.cs b/src/SparseJoin/World.cs
+--- a/src/SparseJoin/World.cs
++++ b/src/SparseJoin/World.cs
+@@ -68,5 +68,6 @@ public sealed class World
+         internal AccessScope(object? syncRoot)
+         {
++            if (syncRoot == null || Monitor.IsEntered(syncRoot)) return;
++            Monitor.Enter(syncRoot);
+             this.syncRoot = syncRoot;
+-            if (syncRoot != null) Monitor.Enter(syncRoot);
+         }

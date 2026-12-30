@@ -1,0 +1,334 @@
+{
+  "engines": [
+    "single4",
+    "single5",
+    "short4",
+    "short5",
+    "adaptive4",
+    "adaptive5",
+    "park4",
+    "park5"
+  ],
+  "groups": {
+    "single4": [
+      "four",
+      "single4",
+      "trace"
+    ],
+    "single5": [
+      "four",
+      "single5",
+      "trace"
+    ],
+    "short4": [
+      "four",
+      "short4",
+      "trace"
+    ],
+    "short5": [
+      "four",
+      "short5",
+      "trace"
+    ],
+    "adaptive4": [
+      "four",
+      "adaptive4",
+      "trace"
+    ],
+    "adaptive5": [
+      "four",
+      "adaptive5",
+      "trace"
+    ],
+    "park4": [
+      "four",
+      "park4",
+      "trace"
+    ],
+    "park5": [
+      "four",
+      "park5",
+      "trace"
+    ]
+  },
+  "native": true,
+  "cpus": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "runs": 24,
+  "order": [
+    [
+      "single4",
+      "single5",
+      "park5",
+      "short4",
+      "park4",
+      "short5",
+      "adaptive5",
+      "adaptive4"
+    ],
+    [
+      "single5",
+      "short4",
+      "single4",
+      "short5",
+      "park5",
+      "adaptive4",
+      "park4",
+      "adaptive5"
+    ],
+    [
+      "short4",
+      "short5",
+      "single5",
+      "adaptive4",
+      "single4",
+      "adaptive5",
+      "park5",
+      "park4"
+    ],
+    [
+      "short5",
+      "adaptive4",
+      "short4",
+      "adaptive5",
+      "single5",
+      "park4",
+      "single4",
+      "park5"
+    ],
+    [
+      "adaptive4",
+      "adaptive5",
+      "short5",
+      "park4",
+      "short4",
+      "park5",
+      "single5",
+      "single4"
+    ],
+    [
+      "adaptive5",
+      "park4",
+      "adaptive4",
+      "park5",
+      "short5",
+      "single4",
+      "short4",
+      "single5"
+    ],
+    [
+      "park4",
+      "park5",
+      "adaptive5",
+      "single4",
+      "adaptive4",
+      "single5",
+      "short5",
+      "short4"
+    ],
+    [
+      "park5",
+      "single4",
+      "park4",
+      "single5",
+      "adaptive5",
+      "short4",
+      "adaptive4",
+      "short5"
+    ],
+    [
+      "single4",
+      "single5",
+      "park5",
+      "short4",
+      "park4",
+      "short5",
+      "adaptive5",
+      "adaptive4"
+    ],
+    [
+      "single5",
+      "short4",
+      "single4",
+      "short5",
+      "park5",
+      "adaptive4",
+      "park4",
+      "adaptive5"
+    ],
+    [
+      "short4",
+      "short5",
+      "single5",
+      "adaptive4",
+      "single4",
+      "adaptive5",
+      "park5",
+      "park4"
+    ],
+    [
+      "short5",
+      "adaptive4",
+      "short4",
+      "adaptive5",
+      "single5",
+      "park4",
+      "single4",
+      "park5"
+    ],
+    [
+      "adaptive4",
+      "adaptive5",
+      "short5",
+      "park4",
+      "short4",
+      "park5",
+      "single5",
+      "single4"
+    ],
+    [
+      "adaptive5",
+      "park4",
+      "adaptive4",
+      "park5",
+      "short5",
+      "single4",
+      "short4",
+      "single5"
+    ],
+    [
+      "park4",
+      "park5",
+      "adaptive5",
+      "single4",
+      "adaptive4",
+      "single5",
+      "short5",
+      "short4"
+    ],
+    [
+      "park5",
+      "single4",
+      "park4",
+      "single5",
+      "adaptive5",
+      "short4",
+      "adaptive4",
+      "short5"
+    ],
+    [
+      "single4",
+      "single5",
+      "park5",
+      "short4",
+      "park4",
+      "short5",
+      "adaptive5",
+      "adaptive4"
+    ],
+    [
+      "single5",
+      "short4",
+      "single4",
+      "short5",
+      "park5",
+      "adaptive4",
+      "park4",
+      "adaptive5"
+    ],
+    [
+      "short4",
+      "short5",
+      "single5",
+      "adaptive4",
+      "single4",
+      "adaptive5",
+      "park5",
+      "park4"
+    ],
+    [
+      "short5",
+      "adaptive4",
+      "short4",
+      "adaptive5",
+      "single5",
+      "park4",
+      "single4",
+      "park5"
+    ],
+    [
+      "adaptive4",
+      "adaptive5",
+      "short5",
+      "park4",
+      "short4",
+      "park5",
+      "single5",
+      "single4"
+    ],
+    [
+      "adaptive5",
+      "park4",
+      "adaptive4",
+      "park5",
+      "short5",
+      "single4",
+      "short4",
+      "single5"
+    ],
+    [
+      "park4",
+      "park5",
+      "adaptive5",
+      "single4",
+      "adaptive4",
+      "single5",
+      "short5",
+      "short4"
+    ],
+    [
+      "park5",
+      "single4",
+      "park4",
+      "single5",
+      "adaptive5",
+      "short4",
+      "adaptive4",
+      "short5"
+    ]
+  ],
+  "entities": 1048576,
+  "events": [
+    "clustered",
+    "scattered",
+    "remove_z",
+    "restore_z"
+  ],
+  "batches": [
+    1,
+    8,
+    64
+  ],
+  "writes_per_step": 32,
+  "first_steps": 4,
+  "measured_cycles": 3,
+  "pre_read": false,
+  "sha256": {
+    "Mutation": "4b7399daf8e3798f5b7b1946fb062b7464335d352e5f1dd8c320bbceb78d647d"
+  },
+  "waits": true,
+  "wait_modes": {
+    "single4": "Timed500",
+    "single5": "Timed500",
+    "short4": "Timed32",
+    "short5": "Timed32",
+    "adaptive4": "Adaptive",
+    "adaptive5": "Adaptive",
+    "park4": "Park",
+    "park5": "Park"
+  }
+}
