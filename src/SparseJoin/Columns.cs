@@ -112,6 +112,9 @@ public sealed class Column<T> : Column where T : unmanaged
     /// <summary>源列已分配值槽的字节数，不含页目录、成员表、对象头和快照。尾页按实际容量计。</summary>
     public long AllocatedValueBytes { get; private set; }
 
+    /// <summary>仅供单写者读取。累计因写入共享页而实际复制的页数，释放页后不扣减。</summary>
+    public long CopyOnWriteCount { get; private set; }
+
     internal Column(World world, string name, int slot, int pageSize, bool compactStorage) : base(world, name, slot)
     {
         if (compactStorage)
@@ -225,8 +228,16 @@ public sealed class Column<T> : Column where T : unmanaged
         }
         else if (page.Shared)
         {
+            // 删除成员保留原槽字节。按原值恢复时只补成员数，不能写入共享数组。
+            if (MemoryMarshal.AsBytes(page.Values.AsSpan(id & mask, 1)).SequenceEqual(
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref value, 1))))
+            {
+                if (!existing) page.Count++;
+                return;
+            }
             page.Values = (T[])page.Values.Clone();
             page.Shared = false;
+            CopyOnWriteCount++;
         }
         page.Values[id & mask] = value;
         if (!existing) page.Count++;
@@ -289,20 +300,23 @@ public sealed class Column<T> : Column where T : unmanaged
                    .SequenceEqual(MemoryMarshal.AsBytes(values.AsSpan(split))));
     }
 
+    private static bool TryCopyRuns(T[] source, int first, int[] ids, T[] values)
+    {
+        int split = RowIndex.FirstRunLength(ids);
+        if (split < 0) return false;
+        source.AsSpan(first, split).CopyTo(values);
+        if (split < ids.Length)
+            source.AsSpan(first + split + 1, ids.Length - split).CopyTo(values.AsSpan(split));
+        return true;
+    }
+
     internal override Array Copy(int[] ids)
     {
         if (ids.Length == 0) return Array.Empty<T>();
         var values = new T[ids.Length];
         if (dense != null)
         {
-            int split = RowIndex.FirstRunLength(ids);
-            if (split >= 0)
-            {
-                dense.AsSpan(ids[0], split).CopyTo(values);
-                if (split < ids.Length)
-                    dense.AsSpan(ids[split], ids.Length - split).CopyTo(values.AsSpan(split));
-            }
-            else
+            if (!TryCopyRuns(dense, ids[0], ids, values))
                 for (int i = 0; i < ids.Length; i++) values[i] = dense[ids[i]];
         }
         else if (compact != null)
@@ -315,6 +329,10 @@ public sealed class Column<T> : Column where T : unmanaged
         }
         else
         {
+            // ID 严格递增，首尾同页即可用页内偏移分段复制。
+            if ((ids[0] >> shift) == (ids[^1] >> shift) &&
+                TryCopyRuns(pages![ids[0] >> shift].Values!, ids[0] & mask, ids, values))
+                return values;
             for (int i = 0; i < ids.Length; i++)
             {
                 int id = ids[i];

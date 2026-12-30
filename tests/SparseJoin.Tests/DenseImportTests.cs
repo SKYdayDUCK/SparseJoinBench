@@ -20,8 +20,10 @@ internal static class DenseImportTests
         Validation();
         foreach (bool persistent in new[] { true, false }) Import(persistent);
         SharedPages();
+        SameBits();
         SharedLayoutHistory();
         Fallbacks();
+        PageSlices();
         ConcurrentReader();
     }
 
@@ -176,6 +178,51 @@ internal static class DenseImportTests
         Check(second.GetBlock(1).Read(values).SequenceEqual(data.AsSpan(64, 64)));
     }
 
+    private readonly struct Identity : IComponentUpdate<float>
+    {
+        public float Apply(float current) => current;
+    }
+
+    private static void SameBits()
+    {
+        var w = World.CreateDense(128, 64);
+        var values = w.ImportDense<float>("位模式", new float[w.Capacity], 64);
+        var query = w.Select(values).Build(new() { ShareSourcePages = true, Refresh = RefreshMode.Incremental });
+        var target = w.GetEntity(95);
+        int Bits(Snapshot snapshot)
+        {
+            Check(snapshot.TryGet(target, values, out float value));
+            return BitConverter.SingleToInt32Bits(value);
+        }
+
+        var original = query.Refresh();
+        long version = w.Version;
+        w.Set(target, values, 0f);
+        Check(w.Version == version + 1 && values.CopyOnWriteCount == 0);
+        Check(w.TryUpdateCurrent(target.Id, values, new Identity()));
+        Check(w.Version == version + 2 && values.CopyOnWriteCount == 0);
+        Check(w.TryRemoveCurrent(target.Id, values));
+        Check(!query.Refresh().TryGet(target, values, out _));
+        w.Set(target, values, 0f);
+        var restored = query.Refresh();
+        Check(restored.Version == version + 4 && values.CopyOnWriteCount == 0);
+        Check(restored.GetBlock(1).Read(values).Overlaps(original.GetBlock(1).Read(values)));
+
+        w.Set(target, values, -0f);
+        var negative = query.Refresh();
+        Check(values.CopyOnWriteCount == 1 && Bits(negative) == int.MinValue);
+        float nan = BitConverter.Int32BitsToSingle(0x7fc00001);
+        w.Set(target, values, nan);
+        var firstNaN = query.Refresh();
+        Check(values.CopyOnWriteCount == 2);
+        w.Set(target, values, nan);
+        Check(values.CopyOnWriteCount == 2);
+        w.Set(target, values, BitConverter.Int32BitsToSingle(0x7fc00002));
+        Check(values.CopyOnWriteCount == 3 && Bits(query.Refresh()) == 0x7fc00002);
+        Check(Bits(firstNaN) == 0x7fc00001 && Bits(negative) == int.MinValue);
+        Check(Bits(original) == 0 && Bits(restored) == 0);
+    }
+
     private static void SharedLayoutHistory()
     {
         var w = World.CreateDense(128, 64);
@@ -236,6 +283,29 @@ internal static class DenseImportTests
         w.Set(w.GetEntity(31), aligned, -31);
         Check(query.Refresh().GetBlock(0).Read(aligned)[31] == -31);
         Check(held.GetBlock(0).Read(aligned)[31] == 31);
+    }
+
+    private static void PageSlices()
+    {
+        // 两个块都从大页内偏移 64 处开始，同时跨越小页。最后一块只有 43 行。
+        var w = World.CreateDense(235, 64);
+        var input = Enumerable.Range(0, w.Capacity).Select(i => 3 * i - 7).ToArray();
+        var wide = w.ImportDense<int>("宽页", input, 128);
+        var narrow = w.ImportDense<int>("窄页", input, 32);
+        var query = w.Select(wide, narrow).Build(new() { ShareSourcePages = true });
+        foreach (int start in new[] { 64, 192 })
+        {
+            int count = Math.Min(64, w.Capacity - start);
+            foreach (int[] holes in new[] { Array.Empty<int>(), new[] { 0 }, new[] { count - 1 },
+                         new[] { 17 }, new[] { 5, 31, 37 } })
+            {
+                foreach (int offset in holes) Check(w.TryRemoveCurrent(start + offset, narrow));
+                var block = query.Refresh().GetBlock(start / 64);
+                var expected = input.Skip(start).Take(count).Where((_, i) => !holes.Contains(i)).ToArray();
+                Check(block.Read(wide).SequenceEqual(expected) && block.Read(narrow).SequenceEqual(expected));
+                foreach (int offset in holes) w.Set(w.GetEntity(start + offset), narrow, input[start + offset]);
+            }
+        }
     }
 
     private static void ConcurrentReader()
