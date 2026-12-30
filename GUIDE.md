@@ -184,7 +184,7 @@ var query = world.Select(pos, vel, hp, atk, def)
 | `LookupMode.Dense` | 非空块分配每 ID 一个整数的下标表，适合频繁随机点查 |
 | `LookupMode.BinarySearch` | 在已有的 ID 数组中二分，不分配查找表 |
 | `LookupMode.Adaptive` | 逐块选择。连续 ID 按范围直接定位。其余块若 Rank 占用不超过匹配 ID 数组的字节数，则用 Rank，否则二分 |
-| `Simd` | 控制位图 AND 运算是否可用硬件向量指令。业务函数的向量化另行控制 |
+| `Simd` | 控制位图 AND 及非常驻成员数组转位图时能否用硬件向量指令。转换路径需硬件支持 256 位向量，尾部不足 64 行时逐项处理。业务函数的向量化另行控制 |
 
 调用 `query.LastRefresh` 可检查本次重建块数、被复制的块内列数、沿用块数和是否全量重建。修改数值也会标记写入，即使写回的是相同值。非全量模式下，无相关变更时沿用旧快照及其版本。快照版本是本次构建对应的世界版本，不能用作帧号。
 
@@ -198,7 +198,7 @@ var visible = world.Select(pos, hp).Exclude(hidden)
 ~~~
 
 1. 先核实本块全部匹配实体的 ID 和代次。只数行数会漏掉同一个编号被新实体复用的情况。Rank 索引可以直接比较成员位图，其他索引也可以逐个检查。
-2. 对每个投影列，若该块从保留的版本起没有写入，直接沿用原数组。写过的稠密列只有在匹配编号连续或中间只缺一个编号、能够安全地按字节比较且内容完全相同时才沿用。写过的分页列和紧凑列重新复制。
+2. 对每个投影列，若该块从保留的版本起没有写入，直接沿用原数组。写过的稠密列只有在匹配编号连续或中间只缺一个编号、能够安全地按字节比较且内容完全相同时才沿用。对于写过的分页列，只有另行启用 `ShareSourcePages` 才会优先尝试共享当前完整源页。即使关闭整页共享，也可复用历史投影。没有直接共享源页时，部分命中的块若连续或只有一个内部缺口，按页比较命中行的原始字节，完全相同就复用历史投影。缺口所在行不参与比较。浮点的正零与负零位型不同，不能替代。其余情况和写过的紧凑列重新复制。
 3. 如果隐藏期间其他单位受伤，生命列需要复制，位置列仍可能沿用。即使所有列都能沿用，刷新也会发布对应当前版本的块。业务计算仍然逐行执行。
 
 同一块至多多留一种成员组合，只有 ID 或代次发生变化才轮换。全量重建会清空这份记录。记录由查询持有，与读者自行保留的快照分开。若每次变化都涉及新实体，保留的数组可能一直用不上，而且要等到记录被替换、清空或查询不再可达才有机会回收。对这种负载，先用默认设置。评估时同时看刷新中的分配量、存活对象和完整进程峰值。`IndexBytes` 只计当前快照的索引。
@@ -354,6 +354,24 @@ bool written = world.TrySetCurrent(7, hp, new Health(100, 100));
 
 只要 7 号槽位有活的实体，调用就会添加或覆盖其生命组件。成功时即使数值相同也会推进一个版本。空位和越界返回 `false`，无效列会抛出参数异常。它和 `Set` 共用写入逻辑，仍保留写时复制和旧快照隔离。省去的工作是取出当前句柄后立即再用同一个句柄验证一次身份。
 
+### 一次把同一种操作应用到多个当前位置
+
+假设 7 号和 12 号都是活着的单位，生命值各为 100。一次技能在 7 号位置命中两次，在 12 号位置命中一次。用前面定义的 `Damage` 把这三次伤害按顺序交给世界。
+
+~~~csharp
+int[] targets = [7, 12, 7, -1];
+int hits = world.UpdateManyCurrent(hp, targets, new Damage(5));
+int removed = world.RemoveManyCurrent(hp, [12, 12]);
+ComponentEntry<Health>[] restored = [new(12, new Health(100, 100))];
+int written = world.SetManyCurrent(hp, restored);
+~~~
+
+第一批更新成功 3 次，跳过越界的 −1。7 号变成 90，12 号变成 95。下一批第一次移除 12 号的生命组件，第二次找不到该组件，所以 `removed` 为 1。最后一次写入把生命补到 100，`written` 为 1。三批共推进五次世界版本。先前已经发布的快照仍显示原来的值，调用者在需要时执行 `Refresh()` 发布新版。
+
+- 每次调用只获取一次世界锁。两批之间可以有其他写者插入。如果业务要求三批连续执行，将它们放到同一次 `WriteBatch`。单写者模式仍由调用者保证串行。
+- 调用返回前保持输入内存不变。空批次也检查列。变换以值传递，不要依赖变换结构体内部的计数跨项累加。变换不得等待另一线程获取同一把世界锁。
+- 任一变换抛错时，先前成功的项仍然生效，后续项没有执行。需要整批验证身份的命令应持有原来的实体句柄，并在写入前核对代次。
+
 | 写者当前掌握的信息 | 操作 |
 | --- | --- |
 | 持有原来选中的实体，可能已经跨帧 | 保存 `Entity`，写入前检查 `IsAlive`，用 `Set` 写入 |
@@ -503,7 +521,7 @@ Console.WriteLine(ReferenceEquals(before.GetBlock(0), after.GetBlock(0))); // Tr
 |---|---|
 | 在当前线程串行执行 | 增量求和可省略执行器。批量求和必须传执行器，可用 `new ParallelBlockExecutor(1)` |
 | 复用专用线程 | 由调用方持有并释放 `SnapshotWorkers`，可配置空闲等待方式 |
-| 使用 .NET 系统线程池 | `new ParallelBlockExecutor(4)` 将并行度限制在 4 以内。按本批工作项数和行数限制并行度，少于两个分区时直接串行，若从线程池线程提交也在当前线程串行完成，避免同步等待同一线程池。其余情况使用 `Parallel.For` |
+| 使用 .NET 系统线程池 | `new ParallelBlockExecutor(4)` 将并行度限制在 4 以内。按本批工作项数和行数限制并行度，少于两个分区时直接串行，若从线程池线程提交，或当前同步上下文需要自定义等待通知，也在当前线程串行完成。其余情况使用 `Parallel.For` |
 | 接入已有调度器 | 实现 `IBlockExecutor.Execute(BlockWork work)`，按下文约定同步完成提交 |
 
 ### 已知四个处理器都可用于反复扫描时
@@ -568,9 +586,44 @@ using var intermittent = new SnapshotWorkers(
 | `Park` | 直接进入监视器等待 |
 | `Adaptive` | 短暂自旋，即将让出调度时挂起，单核直接挂起 |
 
-同一个线程组一次只接收一次提交，重入、并发提交和计算期间释放都会抛出异常。后台线程不继承提交者的执行上下文，回调应显式接收所需数据，不依赖 `AsyncLocal` 或当前文化设置。回调抛错后，线程组等待其他分区收尾，再把异常交给调用者。调度等待被中断也会先等待这一批完成。
+同一个线程组一次只接收一次提交，重入、并发提交和计算期间释放都会抛出异常。后台线程不继承提交者的执行上下文，回调应显式接收所需数据，不依赖 `AsyncLocal` 或当前文化设置。回调抛错后，线程组等待其他分区收尾，再把异常交给调用者。调度等待被中断也会先等待这一批完成。若同一次提交还发生了计算异常，`AggregateException` 按等待中断、首个计算异常的顺序保留两者。按行数计算的分区上限只决定分几份，分界落在块之间，各份的实际行数可以不同。
 
 [三列整数示例](src/SparseJoin/Int32Wide.cs)提供 `Int32Wide.Checksum`，优先使用 AVX-512F，否则转交 AVX2 或标量路径。线程组和向量计算可以分别选择。使用其他公式时，把上面的回调换成业务代码即可。
+
+### 持续四核计算的配置示例
+
+日常接入仍从同步世界、默认 `Build()` 和自动 `Sum` 开始。如果每次只改少数位置、随后反复扫描全部命中行，又能长期留出三个后台线程和一个提交者，可以用下面的代码试验[四核报告](results/RELEASE.md)里的 BatchBlock。这个名字是实验分组名。各个开关都是公开接口，可以单独选择。
+
+~~~csharp
+using SparseJoin;
+
+using var workers = new SnapshotWorkers(4, WorkerWaitMode.Timed, 500);
+workers.Prepare(4);
+var world = World.CreateDense(1 << 20, 256, pageGenerations: true);
+Column<int> Load(string name, int divisor, int width) =>
+    world.InitializeDense<int>(name, (int first, Span<int> values) =>
+    {
+        for (int i = 0; i < values.Length; i++)
+            values[i] = (first + i) % divisor + 1;
+    }, width);
+
+var x = Load("X", 251, 0);
+var y = Load("Y", 241, 256);
+var z = Load("Z", 239, 256);
+var query = world.Select(x, y, z).Build(new QueryOptions
+{
+    IdStorage = IdStorageMode.SingleGap,
+    ShareSourcePages = true,
+    ReusePreviousLayout = true
+});
+var before = query.Refresh();
+int removed = world.RemoveManyCurrent(z, [512, 33280]);
+var after = query.Refresh();
+long sum = workers.Sum(after, b => Int32Wide.Checksum(b, x, y, z), 65536);
+Console.WriteLine($"{before.Count} → {after.Count}，移除 {removed}，求和 {sum}");
+~~~
+
+结果应从 1,048,576 行变成 1,048,574 行。示例按顺序准备线程、导入并更新两个位置，便于检查运行结果。正式试验将准备线程与加载重叠，每步更新 32 个位置。实际项目应跨帧复用线程组，在停止提交后释放。若多个系统会同时提交，不要让它们共用同一个专用线程组。
 
 ### 在加载期间启动线程
 

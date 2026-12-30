@@ -1,0 +1,110 @@
+{
+  "source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-p:IntermediateOutputPath=obj/field-native/",
+    "-p:OutputPath=bin/field-native/"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#第十八轮",
+  "start_utc": "2026-12-30T11:03:19.6076720Z",
+  "end_utc": "2026-12-30T11:03:30.0886163Z",
+  "entry_sha256": {
+    "before": "eea9a60945162a65f37a9a3f16d98b07642fb5cf588a9678fc91bbb4776d27e9",
+    "after": "bfc8de171a7286ff9b0298d095565a2bdf8d978f2a634fb054ad3a99b56d95a1"
+  },
+  "current_config": "config.json",
+  "processes": 48,
+  "notes": "两版库与同一驱动各构建一个原生入口。每进程预热后执行十个刷新场景和两种五列计数。源码文件摘要从构建目录复核。",
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "core_sibling_pairs_selected_from": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ]
+  ],
+  "raw_rows": 3456,
+  "before_source": "29d1fe9883bef84afe9fccbe84085c654116bf53",
+  "after_source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "driver_source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "driver_project": "experiments/RefreshRuns/RefreshRuns.csproj",
+  "sources_sha256": {
+    "before": {
+      "src/SparseJoin/BlockExecution.cs": "8bfac270f61614557b4c3cf9f2ec7861d2c08d3ac90021eb2b63711993857c48",
+      "src/SparseJoin/BlockSumBatch.cs": "bec60196c28bdbb9213f8608f6649c92b30733c31493d175b2d1b5f743d6763a",
+      "src/SparseJoin/Columns.cs": "8a49c0070125f95bec1d93b26e4af0119b8df0a62c538c00e04fa9bbd10a7432",
+      "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+      "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+      "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+      "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+      "src/SparseJoin/Mask.cs": "65f7529414e48e6104c707f06820e1169810f6a708f75a7b223a3a18866c83d5",
+      "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+      "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+      "src/SparseJoin/Query.cs": "59b3b52df2e76954342bed0f72dc9c1e0b3611b32e1d9c71e60086889ef60c23",
+      "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+      "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+      "src/SparseJoin/SnapshotWorkers.cs": "7379594e3333acd8c5e1ca4f6d9423c0e51e39dc2490bce370d6176faba5e310",
+      "src/SparseJoin/SparseJoin.csproj": "600b0842ca5684f80cb74a300dc13ab18d62f0e637ccf70458e4af55b758e73c",
+      "src/SparseJoin/World.cs": "98b4fdc408c721f59e59bc878e33e6741e57d3a3ccaa94700d7dea436d03bcb3",
+      "experiments/RefreshRuns/Program.cs": "a43e21a69b1ed3bdd461cf515be92a98f699c54178524835949b25b04a10745a",
+      "experiments/RefreshRuns/RefreshRuns.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+      "experiments/RefreshRuns/run.py": "a4ac916e673541703272b817e3ac25ee58f92244f7a6d0784ef10156720d5f1f"
+    },
+    "after": {
+      "src/SparseJoin/BlockExecution.cs": "d79a0d35c14f3f7dc29138081b753c0e6bd822b12823dd23d34bfa9c84807ac4",
+      "src/SparseJoin/BlockSumBatch.cs": "f029d8b814bf6af68659385e86705cabbee37743c75564a0f0254b20cddd9b3c",
+      "src/SparseJoin/Columns.cs": "2b6449851350e66a0ec7f5edfd7748503a9247ee571fca0a8abef0349480cd90",
+      "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+      "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+      "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+      "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+      "src/SparseJoin/Mask.cs": "ba0a8048776b28739ccef0787564daf5b7fe776b6679aa627f1a6d4c751cd9d7",
+      "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+      "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+      "src/SparseJoin/Query.cs": "82baf317d6c14368628953c770ecb86ef1f3556b4ca8650a7ddf87cff4346462",
+      "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+      "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+      "src/SparseJoin/SnapshotWorkers.cs": "bbdb9aefc41aabd68aba30241b7a40a12849b5193c532ca6196f19eea22c9af5",
+      "src/SparseJoin/SparseJoin.csproj": "6228a88e4469e5a93adbd189a3fbfb84d6b091fc94a0ca98be5469f0d95a7467",
+      "src/SparseJoin/World.cs": "ec06157b6b9e49e84cdef953d3a53b466ca1c62e36bc69468311dc55015da001",
+      "experiments/RefreshRuns/Program.cs": "a43e21a69b1ed3bdd461cf515be92a98f699c54178524835949b25b04a10745a",
+      "experiments/RefreshRuns/RefreshRuns.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+      "experiments/RefreshRuns/run.py": "a4ac916e673541703272b817e3ac25ee58f92244f7a6d0784ef10156720d5f1f"
+    }
+  }
+}

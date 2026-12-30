@@ -1,6 +1,8 @@
 # 分页写入与快照刷新成本
 
-本实验分别计量写入和刷新，检查旧快照是否保持原值，以及源页分离、投影列复制和布局复用对分配量的影响。每个进程创建 1,048,576 个实体，ID 从 0 开始。X、Y、Z 初值分别为 ID 对 251、241、239 取余加一。每块 256 个编号，共 4,096 块。默认每页 256 项，使用自适应查找、源页共享、代次向量共享和历史布局复用。线程组上限 8 个分区，每分区至少 8,192 行，定时自旋上限 500 微秒。
+本实验分别计量写入和刷新，检查旧快照是否保持原值，以及源页分离、投影列复制和布局复用对分配量的影响。每个进程创建 1,048,576 个实体，ID 从 0 开始。X、Y、Z 初值分别为 ID 对 251、241、239 取余加一。每块 256 个编号，共 4,096 块。默认每页 256 项，使用自适应查找、源页共享、代次向量共享和历史布局复用。线程组上限 8 个分区，按每 8,192 行允许一个分区计算上限，定时自旋上限 500 微秒。
+
+本轮主实验固定 `IdStorageMode.Explicit`，使编号数组和按页复制路径在各组中保持一致。`nogap` 禁用分页列的整段复制，按行取值。另用 `implicit-smoke` 检查单缺口和连续区间的隐式编号，结果只用于正确性验证。旧版沿用当时的默认编号布局，不能将跨版本的绝对耗时相减来估计改动收益。
 
 ## 构建与运行
 
@@ -8,6 +10,8 @@
 
 ```powershell
 python -B experiments/PageCost/build.py --rid win-x64 --out .bench/pagecost-release
+.bench/pagecost-release/standard/PageCost.exe implicit-smoke
+.bench/pagecost-release/nogap/PageCost.exe implicit-smoke
 python -B experiments/PageCost/run.py --release .bench/pagecost-release --out .bench/pagecost-results
 python -B experiments/PageCost/run.py --verify .bench/pagecost-results
 ```
@@ -18,7 +22,7 @@ python -B experiments/PageCost/run.py --verify .bench/pagecost-results
 |---|---|
 | standard | 两项优化均开启 |
 | noequal | 共享页写入相同值时也分离 |
-| nogap | 关闭缺口行的连续段复制优化 |
+| nogap | 分页列改逐行复制，包括同页和跨页 |
 | neither | 同时关闭以上两项 |
 | nocow | 关闭整页共享 |
 | novector | 关闭代次向量共享 |

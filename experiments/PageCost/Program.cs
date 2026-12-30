@@ -143,12 +143,20 @@ static void CheckImplicitCopy()
     sample.Remove(sample.GetEntity(0), aligned);
     sample.Remove(sample.GetEntity(319), aligned);
     var view = sample.Select(aligned, small).Build(new() { IdStorage = IdStorageMode.SingleGap }).Refresh();
+    if (view.BlockCount != 2 || view.Count != 329)
+        throw new InvalidDataException("隐式分页复制应命中两块共 329 行");
+    int[][] expected =
+    [
+        Enumerable.Range(1, 255).ToArray(),
+        Enumerable.Range(256, 75).Where(id => id != 319).ToArray()
+    ];
     for (int b = 0; b < view.BlockCount; b++)
     {
         var block = view.GetBlock(b);
         long before = GC.GetAllocatedBytesForCurrentThread();
         var ids = block.Ids;
         if (GC.GetAllocatedBytesForCurrentThread() - before < ids.Length * sizeof(int) ||
+            !ids.SequenceEqual(expected[b]) ||
             !ids.SequenceEqual(block.Read(aligned)) || !ids.SequenceEqual(block.Read(small)))
             throw new InvalidDataException($"隐式编号提前展开或分页复制错误：{b}");
     }

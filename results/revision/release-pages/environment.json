@@ -1,0 +1,37 @@
+{
+  "source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#第十八轮",
+  "start_utc": "2026-12-30T11:01:17.8634376Z",
+  "end_utc": "2026-12-30T11:01:25.1800225Z",
+  "entry_sha256": {
+    "standard": "595f9e1ee8e13bc6ca3e4f2db1a4c1c8fcf1abf379ffbfc42988f2ee9e8689a9",
+    "noequal": "ff4c5db0ff0d4f38187376b1c94fdf27ddcbc265bc387f4e29781249deb2cb12",
+    "nogap": "1cf98e3fcc3f6f23c2259c7d903cd7d24bdfa408ddf056b1067f082905cb8a27",
+    "neither": "0e93dd4fec8d924e8ab5333eb9ff35ffc282637fb9d87981d61a437d2f9c5de0"
+  },
+  "current_config": "config.json",
+  "processes": 128,
+  "notes": "按页复制、同值写入、源页共享、代次共享和历史布局。四组入口见 builds.json。",
+  "raw_rows": 4096
+}

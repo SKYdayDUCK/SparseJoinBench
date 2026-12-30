@@ -1,4 +1,4 @@
-"""在新目录保存 .NET 8 可移植性检查结果。建议 --out 指向仓库之外。"""
+"""在仓库外的新目录保存 .NET 8 可移植性检查结果。"""
 
 import argparse
 import hashlib
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -120,8 +121,12 @@ class Report:
         errors = stderr.decode("utf-8", errors="replace")
         log = ("" if metadata else text) + "\n--- stderr ---\n" + errors
         (self.logs / f"{name}.log").write_text(self.clean(log), encoding="utf-8")
-        self.record(name, status, code, f"limit={timeout}s" if status == "timeout" else "",
-                    time.monotonic() - start)
+        detail = f"limit={timeout}s" if status == "timeout" else ""
+        if name == "git_clean" and status == "passed":
+            self.info["git_clean"] = not text.strip()
+            if not self.info["git_clean"]:
+                status, detail = "failed", "工作树有未提交的改动或未跟踪文件"
+        self.record(name, status, code, detail, time.monotonic() - start)
         return (text, errors) if status == "passed" else None
 
     def environment(self):
@@ -131,13 +136,11 @@ class Report:
             ("dotnet", ["dotnet", "--version"])
         ]:
             result = self.run(key, command, timeout=30, metadata=True)
-            if result is not None:
+            if result is not None and key != "git_clean":
                 value = result[0].strip()
                 if key == "dotnet" and value:
                     value = value.splitlines()[-1]
-                if key == "git_clean":
-                    self.info[key] = not value
-                elif re.fullmatch(r"[0-9a-f]{40,64}" if key == "git_sha" else r"\d+\.\d+\.\d+[\w.+-]*", value):
+                if re.fullmatch(r"[0-9a-f]{40,64}" if key == "git_sha" else r"\d+\.\d+\.\d+[\w.+-]*", value):
                     self.info[key] = value
                 else:
                     self.record(key, "failed", 0, "无法解析版本")
@@ -145,6 +148,98 @@ class Report:
 
     def build(self, project):
         return self.run(f"build-{Path(project).name}", ["dotnet", "build", "-c", "Release", project])
+
+    def package_consumer(self):
+        source = self.out / "packages"
+        # 新版 SDK 可能按需下载 net8.0 引用包和宿主包。只复用本次 QuickStart 还原锁定的 SDK 包。
+        try:
+            assets = json.loads((ROOT / "samples/QuickStart/obj/project.assets.json").read_text("utf-8-sig"))
+            framework = assets["project"]["frameworks"]["net8.0"]
+            copied = []
+            for dependency in framework.get("downloadDependencies", []):
+                name = dependency["name"].lower()
+                if not re.fullmatch(r"microsoft\.(?:(?:netcore|aspnetcore|windowsdesktop)\.app\.ref|"
+                                    r"netcore\.app\.host\.[a-z0-9]+(?:[.-][a-z0-9]+)*-[a-z0-9]+)", name):
+                    continue
+                exact = re.fullmatch(r"\[(8\.0\.[0-9]+)(?:,\s*\1)?\]", dependency["version"])
+                if not exact:
+                    raise ValueError(f"{name} 未锁定到单个 net8.0 版本")
+                version = exact[1]
+                filename = f"{name}.{version}.nupkg"
+                for directory in assets["packageFolders"]:
+                    folder = Path(directory)
+                    if not folder.is_absolute():
+                        raise ValueError("SDK 缓存根目录必须为绝对路径")
+                    package = folder / name / version / filename
+                    if not package.is_file():
+                        continue
+                    if package.resolve(strict=True) != folder.resolve(strict=True) / name / version / filename:
+                        raise ValueError(f"SDK 包路径与缓存目录不符：{filename}")
+                    shutil.copyfile(package, source / filename)
+                    copied.append(filename)
+                    break
+                else:
+                    raise FileNotFoundError(f"本机缓存中缺少 SDK 包：{filename}")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
+            self.record("consumer-sdk-packs", "failed", detail=str(error))
+            self.record("consumer", "skipped", detail="SDK 包准备失败")
+            return
+        self.record("consumer-sdk-packs", "passed", detail=", ".join(copied) or "无需额外 SDK 包")
+        consumer = self.out / "consumer"
+        consumer.mkdir()
+        shutil.copyfile(ROOT / "samples/QuickStart/Program.cs", consumer / "Program.cs")
+        (consumer / "Consumer.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SparseJoin" Version="[0.1.0]" />
+  </ItemGroup>
+</Project>
+""", encoding="utf-8")
+        # 不继承用户包源或回退目录，避免命中本机已有的同版本包。
+        (consumer / "NuGet.Config").write_text("""<configuration>
+  <packageSources><clear /><add key="local" value="../packages" /></packageSources>
+  <fallbackPackageFolders><clear /></fallbackPackageFolders>
+</configuration>
+""", encoding="utf-8")
+        cache = self.out / "nuget-cache"
+        isolated = dict(NUGET_PACKAGES=str(cache), NUGET_HTTP_CACHE_PATH=str(self.out / "nuget-http"),
+                        ImportDirectoryBuildProps="false", ImportDirectoryBuildTargets="false",
+                        ImportDirectoryPackagesProps="false")
+        remove = {key.casefold() for key in (*isolated, "RestoreSources", "RestoreAdditionalProjectSources",
+                  "RestorePackagesPath", "RestoreFallbackFolders", "RestoreAdditionalProjectFallbackFolders",
+                  "RestoreConfigFile", "NUGET_FALLBACK_PACKAGES")}
+        env = {key: value for key, value in ENV.items() if key.casefold() not in remove}
+        env.update(isolated)
+        project = consumer / "Consumer.csproj"
+        if not self.run("consumer-restore", ["dotnet", "restore", project, "--source", source,
+                                            "--packages", cache, "--configfile", consumer / "NuGet.Config"],
+                        env=env):
+            self.record("consumer-package", "skipped", detail="本地包还原失败")
+            self.record("consumer", "skipped", detail="本地包还原失败")
+            return
+
+        try:
+            assets = json.loads((consumer / "obj/project.assets.json").read_text("utf-8-sig"))
+            for label, paths, expected in (("包源", assets["project"]["restore"]["sources"], source),
+                                           ("缓存", assets["packageFolders"], cache)):
+                if (not isinstance(paths, dict) or len(paths) != 1 or
+                        Path(next(iter(paths))).resolve(strict=True) != expected.resolve(strict=True)):
+                    raise ValueError(f"还原使用的{label}必须仅为本轮目录")
+            cached = cache / "sparsejoin/0.1.0/sparsejoin.0.1.0.nupkg"
+            if cached.read_bytes() != (source / "SparseJoin.0.1.0.nupkg").read_bytes():
+                raise ValueError("缓存包与本次打包产物内容不同")
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+            self.record("consumer-package", "failed", detail=str(error))
+            self.record("consumer", "skipped", detail="本地包来源或内容核验失败")
+            return
+        self.record("consumer-package", "passed", detail="唯一包源、独立缓存和包内容均与本次打包一致")
+        self.run("consumer", ["dotnet", "run", "--project", project, "-c", "Release",
+                              "--no-restore"], env=env)
 
     def gates(self, aot):
         if self.build("tests/SparseJoin.Tests"):
@@ -155,14 +250,22 @@ class Report:
             for name in ("tests", "scalar"):
                 self.record(name, "skipped", detail="测试构建失败")
         jit = None
+        quickstart_built = False
         for name in ("QuickStart", "Execution"):
             if self.build(f"samples/{name}"):
                 result = self.run(name, ["dotnet", f"samples/{name}/bin/Release/net8.0/{name}.dll"])
                 if name == "QuickStart":
+                    quickstart_built = True
                     jit = result
             else:
                 self.record(name, "skipped", detail="示例构建失败")
-        self.run("pack", ["dotnet", "pack", "src/SparseJoin", "-c", "Release", "-o", self.out / "packages"])
+        packed = self.run("pack", ["dotnet", "pack", "src/SparseJoin", "-c", "Release", "-o", self.out / "packages"])
+        if packed and quickstart_built:
+            self.package_consumer()
+        else:
+            reason = "打包失败" if not packed else "QuickStart 构建失败"
+            self.record("consumer-sdk-packs", "skipped", detail=reason)
+            self.record("consumer", "skipped", detail=reason)
         if aot:
             dest = self.out / "aot"
             published = self.run("publish-aot", ["dotnet", "publish", "samples/QuickStart", "-c", "Release",
@@ -237,13 +340,15 @@ class Report:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True, help="新输出目录，建议放在仓库之外")
+    parser.add_argument("--out", type=Path, required=True, help="仓库外的新输出目录")
     parser.add_argument("--bench", action="store_true", help="运行计数、存储布局及执行策略实验")
     parser.add_argument("--aot", action="store_true", help="按宿主 RID 发布并运行 QuickStart，核对 JIT 输出")
     args = parser.parse_args()
     if args.out.exists() or args.out.is_symlink():
         parser.error("输出路径已存在，拒绝覆盖")
     out = args.out.resolve()
+    if ROOT in out.parents:
+        parser.error("包消费验收需要仓库外的新输出目录")
     try:
         out.mkdir(parents=True)
     except OSError as error:

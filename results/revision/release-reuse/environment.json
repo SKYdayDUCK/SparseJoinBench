@@ -1,0 +1,32 @@
+{
+  "source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#第十八轮",
+  "start_utc": "2026-12-30T11:01:41.9411002Z",
+  "end_utc": "2026-12-30T11:01:45.0332566Z",
+  "entry_sha256": "595f9e1ee8e13bc6ca3e4f2db1a4c1c8fcf1abf379ffbfc42988f2ee9e8689a9",
+  "current_config": "config.json",
+  "processes": 64,
+  "notes": "同一标准程序分别比较复用、连续 X 和连续 Z。",
+  "raw_rows": 2048
+}

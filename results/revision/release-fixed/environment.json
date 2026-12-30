@@ -1,0 +1,47 @@
+{
+  "source": "ef8ddde36a2fd38ca77df706eb794bc07bcf7d1f",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "sdk": "11.0.101",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-p:IntermediateOutputPath=obj/field-native/",
+    "-p:OutputPath=bin/field-native/"
+  ],
+  "python": "3.12.9",
+  "recipe": "PORTABILITY.md#检查跨页的双缺口回退",
+  "start_utc": "2026-12-30T11:22:47.1259452Z",
+  "end_utc": "2026-12-30T11:22:52.1070202Z",
+  "entry_sha256": {
+    "before": "764ad7464a035613164018e8cea3552414de83891ba819a89df56460c26cc57b",
+    "after": "417f6a7e081b7608570875f41114899a3363190e70a6d5b624dd84fb4c427b26"
+  },
+  "driver_affinity": [
+    0,
+    2,
+    4,
+    6
+  ],
+  "logical_processors_visible": 4,
+  "before_source": "29d1fe9883bef84afe9fccbe84085c654116bf53",
+  "after_source": "ef8ddde36a2fd38ca77df706eb794bc07bcf7d1f",
+  "driver_source": "6233fde5ac9b3bdc1a12ca3305aebb1b96616127",
+  "driver_project": "experiments/GapLayout/GapLayout.csproj",
+  "driver_changed_program_sha256": "65c2a24772e6601ec9d0094c3716b8c9ef39933261a6cf12e4a32b320c4b0989",
+  "processes": 96,
+  "notes": "两份 GapLayout 在独立目录仅将 InitializeDense 页宽改为 256。首轮前各以 1,024 行预热。"
+}

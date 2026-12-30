@@ -22,24 +22,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: 默认硬件路径
-        run: dotnet run -c Release --project tests/SparseJoin.Tests
-      - name: 禁用硬件内部函数并验证标量回退
-        env:
-          DOTNET_EnableHWIntrinsic: '0'
-        run: dotnet run -c Release --no-build --project tests/SparseJoin.Tests
-      - name: 可替换执行器示例
-        run: dotnet run -c Release --project samples/Execution
-      - name: 按宿主架构构建 QuickStart NativeAOT 基线
-        if: runner.arch == 'X64' || runner.arch == 'ARM64'
-        run: dotnet publish samples/QuickStart -c Release --use-current-runtime -p:PublishAot=true -o "${{ runner.temp }}/quickstart-aot"
-      - name: 在 Windows 运行 QuickStart 原生产物
-        if: runner.os == 'Windows' && (runner.arch == 'X64' || runner.arch == 'ARM64')
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 验证默认与标量路径、示例、独立包消费及 QuickStart Native AOT
+        run: python -B experiments/portability.py --aot --out "${{ runner.temp }}/portability"
+      - name: 显示失败步骤
+        if: failure()
         shell: pwsh
-        run: |
-          & "$env:RUNNER_TEMP/quickstart-aot/QuickStart.exe"
-          exit $LASTEXITCODE
-      - name: 在 Linux 和 macOS 运行 QuickStart 原生产物
-        if: runner.os != 'Windows' && (runner.arch == 'X64' || runner.arch == 'ARM64')
-        shell: bash
-        run: '"$RUNNER_TEMP/quickstart-aot/QuickStart"'
+        run: Get-Content -LiteralPath "$env:RUNNER_TEMP/portability/status.json"

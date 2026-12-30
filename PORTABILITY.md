@@ -505,6 +505,115 @@ done
 
 核验 144 个进程、6,912 批、1,180 条逐项目比较。报告两种配置各自的首次和后续结果。写入到读完的时间不含导入阶段，预先调度成本另看整程和组合对照。任一正确性校验失败时不作该组性能判断。保留不同硬件和系统下的反例，不以 Windows 绝对耗时作 Linux 通过标准。
 
+## 第十八轮
+
+本节可以单独运行。在基础验收后执行，保留仓库外的 `OUT`。基础验收会检查 Git 工作树，并将本次生成的 NuGet 包还原到独立缓存中，用包外的示例程序验证实际数值。需要包含 `29d1fe9` 的 Git 历史。复核更早的动态更新消融还要有 `b5b212f`。先在任意 CPU 上回放本仓库的结果。下列命令按 Bash 编写。
+
+~~~bash
+set -euo pipefail
+D=results/revision
+M=experiments/Mutation
+R=experiments/RefreshRuns
+P=experiments/PageCost
+python3 -B "$M/test_release.py"
+python3 -B "$R/run.py" --verify "$D/refresh-runs"
+python3 -B "$M/four.py" --verify "$D/four-release"
+python3 -B "$M/field.py" --verify "$D/field-release"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$D/field-release" --verify "$D/field-release/$t.csv"
+done
+python3 -B "$P/run.py" --verify "$D/release-pages"
+python3 -B "$P/reuse.py" --verify "$D/release-reuse"
+~~~
+
+### 新旧库和八组同步配置
+
+以下命令面向 Linux x64。选同一 NUMA 节点上四个不同物理核各一条可用逻辑线程，按升序设置环境变量 `CPUS`。用 `lscpu -e`、`taskset -pc $$` 和容器配额交叉确认。四核不可用时保留回放、功能测试与环境说明。不要用超额分配的结果替代相同预算的测量。
+
+~~~bash
+: "${OUT:?先完成基础验收}" "${CPUS:?填入以逗号隔开的四个逻辑 CPU 编号}"
+F="$OUT/round18"
+mkdir -p "$F/base/experiments/RefreshRuns"
+bind4=(python3 -B "$M/four_affinity.py" --cpus "$CPUS" -- python3 -B)
+flags=(-c Release -f net8.0 -r linux-x64 --self-contained true
+  -p:RuntimeFrameworkVersion=8.0.34 -p:PublishAot=true -p:IlcInstructionSet=native
+  -p:IntermediateOutputPath=obj/field-native/ -p:OutputPath=bin/field-native/)
+git archive 29d1fe9883bef84afe9fccbe84085c654116bf53 src/SparseJoin README.md | tar -xf - -C "$F/base"
+cp "$R"/{RefreshRuns.csproj,Program.cs,run.py} "$F/base/$R/"
+dotnet publish "$F/base/$R/RefreshRuns.csproj" "${flags[@]}" -o "$F/before"
+dotnet publish "$R/RefreshRuns.csproj" "${flags[@]}" -o "$F/after"
+dotnet publish "$M/Mutation.csproj" "${flags[@]}" -o "$F/mutation"
+"${bind4[@]}" "$R/run.py" --before "$F/before/RefreshRuns" --after "$F/after/RefreshRuns" --out "$F/refresh-runs"
+python3 -B "$R/run.py" --verify "$F/refresh-runs"
+"${bind4[@]}" "$M/four.py" --release --exe "$F/mutation/Mutation" --out "$F/four-release"
+python3 -B "$M/four.py" --verify "$F/four-release"
+~~~
+
+两版必须使用相同的驱动、编译选项和亲和性。新旧比较含 48 个进程、3,456 条记录。检查固定缺口反复出现时的列复制数、写入与刷新耗时，以及缺口移动、命中行改值、同编号重建后的代次和先前快照。分别列出 4,096 和 1,048,576 个位置下五列筛选的两种 SIMD 设置，并报告硬件能力。八组实验共 192 个进程、9,216 批，按[预先指定的配置](results/RELEASE_PLAN.md)报告各相邻组的差值和同轮胜负。
+
+### 检查跨页的双缺口回退
+
+这是实现审核后增加的试验。先核对仓库内的附表。重新测量时使用上文的 `flags`、`bind4` 和 `F`。两个独立副本中的驱动都来自同一版本，唯一的试验改动是将三列的源页宽改为 256。保留 1,024 行块和原程序的独立校验。此操作只更改仓库外的临时目录。
+
+~~~bash
+G=experiments/GapLayout
+python3 -B "$G/paged.py" --verify "$D/release-multigap"
+for v in old new; do
+  rev=6233fde5ac9b3bdc1a12ca3305aebb1b96616127
+  if [[ "$v" == old ]]; then rev=29d1fe9883bef84afe9fccbe84085c654116bf53; fi
+  dir="$F/gap-$v-src"
+  mkdir "$dir"
+  git archive "$rev" src/SparseJoin README.md | tar -xf - -C "$dir"
+  git archive 6233fde5ac9b3bdc1a12ca3305aebb1b96616127 "$G" | tar -xf - -C "$dir"
+  python3 - "$dir/$G/Program.cs" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+b = p.read_bytes()
+if b.count(b"\n    });\n") != 1:
+    raise ValueError("InitializeDense 的唯一锚点不匹配")
+p.write_bytes(b.replace(b"\n    });\n", b"\n    }, 256);\n"))
+PY
+  dotnet publish "$dir/$G/GapLayout.csproj" "${flags[@]}" -o "$F/gap-$v"
+done
+"${bind4[@]}" "$G/paged.py" --before "$F/gap-old/GapLayout" --after "$F/gap-new/GapLayout" --out "$F/release-multigap"
+python3 -B "$G/paged.py" --verify "$F/release-multigap"
+~~~
+
+共 96 个进程。每种规模分别比较 `center` 与 `two` 中的旧版和新版。用首次展开 Ids 的分配量检查布局确实不同。另报每组刷新分配和耗时、进程成本及同轮胜负。
+
+### 对照修复后的显式编号读取
+
+上面一批保留找到性能回退时的测量版本。修复后仍用同一个旧版入口，替换新版库，继续使用相同的分页驱动。先回放，再重测。
+
+~~~bash
+python3 -B "$G/paged.py" --verify "$D/release-fixed"
+mkdir -p "$F/gap-fixed-src/$G"
+git archive ef8ddde36a2fd38ca77df706eb794bc07bcf7d1f src/SparseJoin README.md | tar -xf - -C "$F/gap-fixed-src"
+cp "$F/gap-new-src/$G/"{Program.cs,GapLayout.csproj} "$F/gap-fixed-src/$G/"
+dotnet publish "$F/gap-fixed-src/$G/GapLayout.csproj" "${flags[@]}" -o "$F/gap-fixed"
+"${bind4[@]}" "$G/paged.py" --before "$F/gap-old/GapLayout" --after "$F/gap-fixed/GapLayout" --out "$F/release-fixed"
+python3 -B "$G/paged.py" --verify "$F/release-fixed"
+~~~
+
+两批各自用旧版配对。按规模和缺口数分别报告 12 轮的刷新中位数、分配、同轮差和逐轮胜负。不要把两批中的新版直接配成同轮。复算十方、计数及八组实验时，Windows 原测量版本是 `6233fde`。在交付版上重新编译得到的是另一批数据，注明实际提交号。
+
+### 固定配置与十个外部程序
+
+按[构建说明](experiments/Mutation/field.md)准备 Bash 数组 `external`。验证十个入口齐备后再开始，沿用上面的发布目录和 CPU 绑定。不要并行启动其他测量。
+
+~~~bash
+"${bind4[@]}" "$M/field.py" --profile release --native --runs 12 "${external[@]}" \
+  --dll "$F/mutation/Mutation" --out "$F/field-release"
+python3 -B "$M/field.py" --verify "$F/field-release"
+for t in pairs sensitivity tails; do
+  python3 -B "$M/field_$t.py" --root "$F/field-release" --out "$F/field-release/$t.csv"
+  python3 -B "$M/field_$t.py" --root "$F/field-release" --verify "$F/field-release/$t.csv"
+done
+~~~
+
+共 144 个进程、6,912 批、1,180 项逐项目对照。分别报告 Default 和 BatchBlock 每种事件的首循环、后续循环、纯读、端到端、进程耗时、CPU、峰值内存、极值和去掉任一轮后的变化。程序、输入与计时核验通过后，才判断胜负。要单独复测分页，另按[页成本实验](experiments/PageCost/README.md)操作，使用进程原有的 CPU 集合，并报告实际分区和 CPU 配额。分页实验与四核实验分开解释。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。

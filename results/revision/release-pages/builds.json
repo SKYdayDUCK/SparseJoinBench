@@ -1,0 +1,119 @@
+{
+  "rid": "win-x64",
+  "command": [
+    "dotnet",
+    "publish",
+    "experiments/PageCost/PageCost.csproj",
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native",
+    "-o",
+    "<out>/<variant>"
+  ],
+  "builds": {
+    "standard": {
+      "sources_sha256": {
+        "experiments/PageCost/PageCost.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+        "experiments/PageCost/Program.cs": "06496d4952a780146f7f1ee8aa614384a2d593f894e5bc75e4be718c6bd233c9",
+        "src/SparseJoin/BlockExecution.cs": "d79a0d35c14f3f7dc29138081b753c0e6bd822b12823dd23d34bfa9c84807ac4",
+        "src/SparseJoin/BlockSumBatch.cs": "f029d8b814bf6af68659385e86705cabbee37743c75564a0f0254b20cddd9b3c",
+        "src/SparseJoin/Columns.cs": "2b6449851350e66a0ec7f5edfd7748503a9247ee571fca0a8abef0349480cd90",
+        "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+        "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+        "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+        "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+        "src/SparseJoin/Mask.cs": "ba0a8048776b28739ccef0787564daf5b7fe776b6679aa627f1a6d4c751cd9d7",
+        "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+        "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+        "src/SparseJoin/Query.cs": "82baf317d6c14368628953c770ecb86ef1f3556b4ca8650a7ddf87cff4346462",
+        "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+        "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+        "src/SparseJoin/SnapshotWorkers.cs": "bbdb9aefc41aabd68aba30241b7a40a12849b5193c532ca6196f19eea22c9af5",
+        "src/SparseJoin/SparseJoin.csproj": "6228a88e4469e5a93adbd189a3fbfb84d6b091fc94a0ca98be5469f0d95a7467",
+        "src/SparseJoin/World.cs": "ec06157b6b9e49e84cdef953d3a53b466ca1c62e36bc69468311dc55015da001"
+      },
+      "entry": "standard/PageCost.exe",
+      "entry_sha256": "595f9e1ee8e13bc6ca3e4f2db1a4c1c8fcf1abf379ffbfc42988f2ee9e8689a9"
+    },
+    "noequal": {
+      "sources_sha256": {
+        "experiments/PageCost/PageCost.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+        "experiments/PageCost/Program.cs": "06496d4952a780146f7f1ee8aa614384a2d593f894e5bc75e4be718c6bd233c9",
+        "src/SparseJoin/BlockExecution.cs": "d79a0d35c14f3f7dc29138081b753c0e6bd822b12823dd23d34bfa9c84807ac4",
+        "src/SparseJoin/BlockSumBatch.cs": "f029d8b814bf6af68659385e86705cabbee37743c75564a0f0254b20cddd9b3c",
+        "src/SparseJoin/Columns.cs": "21ae46c248ac235070364882b39ea41f9b6a396b0b7164408160b75e6a42ec96",
+        "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+        "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+        "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+        "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+        "src/SparseJoin/Mask.cs": "ba0a8048776b28739ccef0787564daf5b7fe776b6679aa627f1a6d4c751cd9d7",
+        "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+        "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+        "src/SparseJoin/Query.cs": "82baf317d6c14368628953c770ecb86ef1f3556b4ca8650a7ddf87cff4346462",
+        "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+        "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+        "src/SparseJoin/SnapshotWorkers.cs": "bbdb9aefc41aabd68aba30241b7a40a12849b5193c532ca6196f19eea22c9af5",
+        "src/SparseJoin/SparseJoin.csproj": "6228a88e4469e5a93adbd189a3fbfb84d6b091fc94a0ca98be5469f0d95a7467",
+        "src/SparseJoin/World.cs": "ec06157b6b9e49e84cdef953d3a53b466ca1c62e36bc69468311dc55015da001"
+      },
+      "entry": "noequal/PageCost.exe",
+      "entry_sha256": "ff4c5db0ff0d4f38187376b1c94fdf27ddcbc265bc387f4e29781249deb2cb12"
+    },
+    "nogap": {
+      "sources_sha256": {
+        "experiments/PageCost/PageCost.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+        "experiments/PageCost/Program.cs": "06496d4952a780146f7f1ee8aa614384a2d593f894e5bc75e4be718c6bd233c9",
+        "src/SparseJoin/BlockExecution.cs": "d79a0d35c14f3f7dc29138081b753c0e6bd822b12823dd23d34bfa9c84807ac4",
+        "src/SparseJoin/BlockSumBatch.cs": "f029d8b814bf6af68659385e86705cabbee37743c75564a0f0254b20cddd9b3c",
+        "src/SparseJoin/Columns.cs": "84f2083c46c0f688fdbe6bb46daa374ff7a79ee5ccbf2bda3b95694913df74ac",
+        "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+        "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+        "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+        "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+        "src/SparseJoin/Mask.cs": "ba0a8048776b28739ccef0787564daf5b7fe776b6679aa627f1a6d4c751cd9d7",
+        "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+        "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+        "src/SparseJoin/Query.cs": "82baf317d6c14368628953c770ecb86ef1f3556b4ca8650a7ddf87cff4346462",
+        "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+        "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+        "src/SparseJoin/SnapshotWorkers.cs": "bbdb9aefc41aabd68aba30241b7a40a12849b5193c532ca6196f19eea22c9af5",
+        "src/SparseJoin/SparseJoin.csproj": "6228a88e4469e5a93adbd189a3fbfb84d6b091fc94a0ca98be5469f0d95a7467",
+        "src/SparseJoin/World.cs": "ec06157b6b9e49e84cdef953d3a53b466ca1c62e36bc69468311dc55015da001"
+      },
+      "entry": "nogap/PageCost.exe",
+      "entry_sha256": "1cf98e3fcc3f6f23c2259c7d903cd7d24bdfa408ddf056b1067f082905cb8a27"
+    },
+    "neither": {
+      "sources_sha256": {
+        "experiments/PageCost/PageCost.csproj": "00ba76fc07676e441353ffd6aa442669f423b60dbed95e87938c8bf6cebbec95",
+        "experiments/PageCost/Program.cs": "06496d4952a780146f7f1ee8aa614384a2d593f894e5bc75e4be718c6bd233c9",
+        "src/SparseJoin/BlockExecution.cs": "d79a0d35c14f3f7dc29138081b753c0e6bd822b12823dd23d34bfa9c84807ac4",
+        "src/SparseJoin/BlockSumBatch.cs": "f029d8b814bf6af68659385e86705cabbee37743c75564a0f0254b20cddd9b3c",
+        "src/SparseJoin/Columns.cs": "fa724ff7bb5e6b86037b3bd24457229dde9a9f95169d2accfbd566d6610808d0",
+        "src/SparseJoin/Execution.cs": "10ae42b553ce9a4b110747220a3901774c426f6b99d5d6fa376bd04d84add0cf",
+        "src/SparseJoin/IncrementalSum.cs": "bffec7944188a9c60d75f58073fe3f9902062ca3ed4078c524da2bbc094ceb29",
+        "src/SparseJoin/Int32Wide.cs": "d5551e90d25bc93d41d2e56bb5b13ea456baede6914445a56df240d578f42ba1",
+        "src/SparseJoin/IntersectionCache.cs": "dcfd534c0a9a2a202acd5086f651929357639d3f453d4ec1a0b12a1b3345b957",
+        "src/SparseJoin/Mask.cs": "ba0a8048776b28739ccef0787564daf5b7fe776b6679aa627f1a6d4c751cd9d7",
+        "src/SparseJoin/MatchCounter.cs": "1fd8edd8932cf10579e6411d0e64865ee9835d47f6cd45c2a3261378508cfb2a",
+        "src/SparseJoin/NativeAot.props": "fcaf523b76ee550d02a7997188bb68d5550fb86a8e5d250c143823f99fd9a056",
+        "src/SparseJoin/Query.cs": "82baf317d6c14368628953c770ecb86ef1f3556b4ca8650a7ddf87cff4346462",
+        "src/SparseJoin/Selection.cs": "49ed688757b39591e719c560ee38439e1b963b28197777ce369cbdbe526daad7",
+        "src/SparseJoin/Snapshot.cs": "a72870e6fe25be0ffae24738108d974a8a65818ee068ceea77d21ec68a7a6c30",
+        "src/SparseJoin/SnapshotWorkers.cs": "bbdb9aefc41aabd68aba30241b7a40a12849b5193c532ca6196f19eea22c9af5",
+        "src/SparseJoin/SparseJoin.csproj": "6228a88e4469e5a93adbd189a3fbfb84d6b091fc94a0ca98be5469f0d95a7467",
+        "src/SparseJoin/World.cs": "ec06157b6b9e49e84cdef953d3a53b466ca1c62e36bc69468311dc55015da001"
+      },
+      "entry": "neither/PageCost.exe",
+      "entry_sha256": "0e93dd4fec8d924e8ab5333eb9ff35ffc282637fb9d87981d61a437d2f9c5de0"
+    }
+  }
+}
