@@ -1,0 +1,30 @@
+{
+  "source": "7a83d6a39ec12bf289d6c6d244239f801eaedaa8",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "AMD Ryzen 9 7945HX",
+  "arch": "x64",
+  "logical_processors": 32,
+  "sdk": "11.0.101",
+  "processor_quota": "未独立核对",
+  "background_load": "未采集",
+  "native_flags": [
+    "-c",
+    "Release",
+    "-f",
+    "net8.0",
+    "-r",
+    "win-x64",
+    "--self-contained",
+    "true",
+    "-p:RuntimeFrameworkVersion=8.0.34",
+    "-p:PublishAot=true",
+    "-p:IlcInstructionSet=native"
+  ],
+  "recipe": "experiments/PageMix/README.md",
+  "start_utc": "2026-12-30T04:07:07.3338004Z",
+  "end_utc": "2026-12-30T04:07:08.7537199Z",
+  "entry_sha256": "33b97350ba58ff2989dcce8fa3c93e5637d3a7988c9924c14202421f4aabff8f",
+  "processes": 26,
+  "raw_rows": 10816,
+  "summary_rows": 104
+}

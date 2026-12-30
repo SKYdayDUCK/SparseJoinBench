@@ -192,6 +192,18 @@ python3 -B experiments/PageCost/reuse.py --verify "$OUT/page-reuse"
 
 在新目录用同一入口再做一批。每批检查 16 轮、64 个进程、2,048 条原始记录和 64 条汇总。步骤 7 中，`reuse` 需重建 0 块且沿用全部 4,096 块，标准组重建 32 块。世界版本和快照版本仍应前进。分别报告 `densex`、`densez` 的写入时间、刷新时间、两者合计和峰值 RSS。保留首次及后续结果以及任何退化。先跑 Release 自测，覆盖混合同值和异值写入、成员增删、旧句柄、尾页、跨版本增量求和与开关关闭时的处理。
 
+### 连续 X 列与混合改值
+
+在与 `overlap` 相同的 10 个入口和依赖下，按[连续 X 列的步骤](experiments/Mutation/dense.md#只让-x-连续存储)另做一批 `--profile densex`。两档首次刷新时应各复制 4,096 个块内列，配置、程序哈希、启动线程、命中及校验和分别核对。各批独立排名。复核已有结果时使用以下命令。
+
+~~~bash
+python3 -B experiments/Mutation/field.py --verify results/revision/field-densex
+python3 -B experiments/Mutation/field_pairs.py --root results/revision/field-densex --verify results/revision/field-densex/pairs.csv
+python3 -B experiments/PageMix/run.py --verify results/revision/page-mix
+~~~
+
+按[混合写入实验](experiments/PageMix/README.md)在目标主机发布并执行 PageMix。固定每批 32 个写入，在全同值批次占比为 0%、25%、50%、75%、100% 时，分别核对开启检查和标准配置的写入、刷新及合计。包含实际改值的批次分别测首个、末个或全部目标变更。每组每个场景先在进程内对 32 批取算术平均值，再跨轮取中位数。每批写者都应推进 32 个版本。核对 26 个进程、10,816 条原始记录、104 条汇总和配对胜平负。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。
