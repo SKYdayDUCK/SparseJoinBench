@@ -1,0 +1,232 @@
+{
+  "engines": [
+    "standard",
+    "noequal",
+    "nogap",
+    "neither",
+    "nocow",
+    "novector",
+    "nohistory",
+    "smallpage"
+  ],
+  "groups": {
+    "standard": {
+      "entry": "standard",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "noequal": {
+      "entry": "noequal",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "nogap": {
+      "entry": "nogap",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "neither": {
+      "entry": "neither",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "nocow": {
+      "entry": "standard",
+      "mode": "nocow",
+      "page_size": 256
+    },
+    "novector": {
+      "entry": "standard",
+      "mode": "novector",
+      "page_size": 256
+    },
+    "nohistory": {
+      "entry": "standard",
+      "mode": "nohistory",
+      "page_size": 256
+    },
+    "smallpage": {
+      "entry": "standard",
+      "mode": "smallpage",
+      "page_size": 128
+    }
+  },
+  "runs": 16,
+  "order": [
+    [
+      "standard",
+      "noequal",
+      "smallpage",
+      "nogap",
+      "nohistory",
+      "neither",
+      "novector",
+      "nocow"
+    ],
+    [
+      "noequal",
+      "nogap",
+      "standard",
+      "neither",
+      "smallpage",
+      "nocow",
+      "nohistory",
+      "novector"
+    ],
+    [
+      "nogap",
+      "neither",
+      "noequal",
+      "nocow",
+      "standard",
+      "novector",
+      "smallpage",
+      "nohistory"
+    ],
+    [
+      "neither",
+      "nocow",
+      "nogap",
+      "novector",
+      "noequal",
+      "nohistory",
+      "standard",
+      "smallpage"
+    ],
+    [
+      "nocow",
+      "novector",
+      "neither",
+      "nohistory",
+      "nogap",
+      "smallpage",
+      "noequal",
+      "standard"
+    ],
+    [
+      "novector",
+      "nohistory",
+      "nocow",
+      "smallpage",
+      "neither",
+      "standard",
+      "nogap",
+      "noequal"
+    ],
+    [
+      "nohistory",
+      "smallpage",
+      "novector",
+      "standard",
+      "nocow",
+      "noequal",
+      "neither",
+      "nogap"
+    ],
+    [
+      "smallpage",
+      "standard",
+      "nohistory",
+      "noequal",
+      "novector",
+      "nogap",
+      "nocow",
+      "neither"
+    ],
+    [
+      "standard",
+      "noequal",
+      "smallpage",
+      "nogap",
+      "nohistory",
+      "neither",
+      "novector",
+      "nocow"
+    ],
+    [
+      "noequal",
+      "nogap",
+      "standard",
+      "neither",
+      "smallpage",
+      "nocow",
+      "nohistory",
+      "novector"
+    ],
+    [
+      "nogap",
+      "neither",
+      "noequal",
+      "nocow",
+      "standard",
+      "novector",
+      "smallpage",
+      "nohistory"
+    ],
+    [
+      "neither",
+      "nocow",
+      "nogap",
+      "novector",
+      "noequal",
+      "nohistory",
+      "standard",
+      "smallpage"
+    ],
+    [
+      "nocow",
+      "novector",
+      "neither",
+      "nohistory",
+      "nogap",
+      "smallpage",
+      "noequal",
+      "standard"
+    ],
+    [
+      "novector",
+      "nohistory",
+      "nocow",
+      "smallpage",
+      "neither",
+      "standard",
+      "nogap",
+      "noequal"
+    ],
+    [
+      "nohistory",
+      "smallpage",
+      "novector",
+      "standard",
+      "nocow",
+      "noequal",
+      "neither",
+      "nogap"
+    ],
+    [
+      "smallpage",
+      "standard",
+      "nohistory",
+      "noequal",
+      "novector",
+      "nogap",
+      "nocow",
+      "neither"
+    ]
+  ],
+  "cycles": 4,
+  "entities": 1048576,
+  "block_size": 256,
+  "workers": 8,
+  "wait": "Timed500",
+  "lookup": "Adaptive",
+  "pre_read": true,
+  "sha256": {
+    "standard": "c02e18f12fd8114145f14901ac228d46cc4ab16e00b87871eed6d9af04d9a91d",
+    "noequal": "be7654f9d1437727a7f2035cea7ed72817350b678be2efbc5698d6720fe4c1e9",
+    "nogap": "830d75ada69bd57711aeec308a63fb73a17667485683c1ed2a6d7faba65036e6",
+    "neither": "b3fb309f25dce9ed0164d44799552b079c096a9262fea50805dd363564350b6e"
+  },
+  "rid": "win-x64",
+  "builds_canonical_sha256": "1c79b1cb4675935c899da7d030b7432b8212c4e2ab2042e41a68bf3e099c33ee"
+}

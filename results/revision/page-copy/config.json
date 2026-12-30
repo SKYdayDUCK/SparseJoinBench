@@ -1,0 +1,140 @@
+{
+  "order": [
+    [
+      "clone",
+      "toarray",
+      "uninit",
+      "new"
+    ],
+    [
+      "toarray",
+      "new",
+      "clone",
+      "uninit"
+    ],
+    [
+      "new",
+      "uninit",
+      "toarray",
+      "clone"
+    ],
+    [
+      "uninit",
+      "clone",
+      "new",
+      "toarray"
+    ],
+    [
+      "clone",
+      "toarray",
+      "uninit",
+      "new"
+    ],
+    [
+      "toarray",
+      "new",
+      "clone",
+      "uninit"
+    ],
+    [
+      "new",
+      "uninit",
+      "toarray",
+      "clone"
+    ],
+    [
+      "uninit",
+      "clone",
+      "new",
+      "toarray"
+    ],
+    [
+      "clone",
+      "toarray",
+      "uninit",
+      "new"
+    ],
+    [
+      "toarray",
+      "new",
+      "clone",
+      "uninit"
+    ],
+    [
+      "new",
+      "uninit",
+      "toarray",
+      "clone"
+    ],
+    [
+      "uninit",
+      "clone",
+      "new",
+      "toarray"
+    ],
+    [
+      "clone",
+      "toarray",
+      "uninit",
+      "new"
+    ],
+    [
+      "toarray",
+      "new",
+      "clone",
+      "uninit"
+    ],
+    [
+      "new",
+      "uninit",
+      "toarray",
+      "clone"
+    ],
+    [
+      "uninit",
+      "clone",
+      "new",
+      "toarray"
+    ]
+  ],
+  "runs": 16,
+  "cycles": 4,
+  "entities": 1048576,
+  "block_size": 256,
+  "workers": 8,
+  "wait": "Timed500",
+  "lookup": "Adaptive",
+  "pre_read": true,
+  "rid": "win-x64",
+  "groups": {
+    "clone": {
+      "entry": "clone",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "toarray": {
+      "entry": "toarray",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "new": {
+      "entry": "new",
+      "mode": "standard",
+      "page_size": 256
+    },
+    "uninit": {
+      "entry": "uninit",
+      "mode": "standard",
+      "page_size": 256
+    }
+  },
+  "inputs_sha256": {
+    "experiments/PageCost/build.py": "9f8cc64ec03d292d3e2fc2c5e83cf9b5ff5def1a2590aba90eafbddd39865283",
+    "experiments/PageCost/run.py": "5e8b782b2725825cece00f61ee9ea30a69b368895775fb82055e70cbcb8929d0",
+    "experiments/FastRead/process_metrics.py": "756772de18ccfccba8fef7746f47a85cbb88e90ba4e6646c30b0ae6aab1270b1",
+    "experiments/FastRead/verify_current.py": "b97a345b1f7d9bbe39dc5aef1ebb51d151693c2e541c465ff8c456ca1b8318a9",
+    "probe.py": "28857107c4550a988a964144ee8be1e651f178a00bfb98c3d78acd4bbaa11336"
+  },
+  "baseline": "clone",
+  "lower_is_better": true
+}

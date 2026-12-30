@@ -111,10 +111,12 @@ def validate(engine, mode, lines, expected):
     if len(lines) != len(expected):
         raise ValueError(f"{engine} 每个进程应有 32 行")
     copies = [1, 32, 0, 0, 0, 32, 0, 0]
+    expected_columns = (0, 0, 96, 0, 96, 0, 0, 0)
     if engine in ("noequal", "neither"):
         copies[3] = copies[7] = 32
     elif engine in ("nocow", "smallpage"):
         copies = [0] * 8
+        expected_columns = (1, 32, 96, 32, 96, 32, 3, 32)
     for row, (cycle, step, state) in zip(lines, expected):
         if len(row) != len(FIELDS) or row[:3] != [mode, str(cycle), str(step)]:
             raise ValueError(f"{engine}/{cycle}/{step} 输出顺序或字段错误：{row}")
@@ -122,9 +124,10 @@ def validate(engine, mode, lines, expected):
         write, refresh, wbytes, rbytes, pages, built, columns, shared, delta = values[:9]
         if pages != copies[step]:
             raise ValueError(f"{engine}/{cycle}/{step} 页克隆数预期 {copies[step]}，实际 {pages}")
+        if columns != expected_columns[step]:
+            raise ValueError(f"{engine}/{cycle}/{step} columns_copied 预期 {expected_columns[step]}，实际 {columns}")
         if (min(write, refresh, wbytes, rbytes) < 0 or delta != 0 or values[9:] != state
-                or built != (1 if step in (0, 6) else 32) or shared + built != N // 256
-                or not 0 <= columns <= built * 3):
+                or built != (1 if step in (0, 6) else 32) or shared + built != N // 256):
             raise ValueError(f"{engine}/{cycle}/{step} 计时、计数或状态错误：{row}，参考 {state}")
         yield [mode, cycle, step, *values], (write, refresh, write + refresh, *values[2:9])
 

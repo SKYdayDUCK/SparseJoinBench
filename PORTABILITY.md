@@ -162,6 +162,21 @@ python3 -B experiments/Mutation/field_pairs.py --root results/revision/field-ove
 
 十个项目均可构建时，另行固定 `--profile overlap` 执行本机 Native AOT 动态对照。先做单轮试跑，再换目录轮换十二轮。检查两档配置均没有预读，均有相同的启动配置，并且十个外部入口与本机基线相同。快照首次写入前已有工作线程的准备成本体现在进程计时和单独的启动实验中。
 
+### 同值写回与缺口复制
+
+先离线复核本次[分页对照](results/PAGE_COST.md)。在 Linux 本机另建目录实测。以下示例用于 glibc x64，ARM64 改用 `linux-arm64`。四个 Native AOT 程序必须在目标架构上重新发布。
+
+~~~bash
+python3 -B experiments/PageCost/run.py --verify results/revision/page-cost
+python3 -B experiments/PageCost/build.py --rid linux-x64 --out "$OUT/page-release"
+python3 -B experiments/PageCost/run.py --release "$OUT/page-release" --out "$OUT/page-cost"
+python3 -B experiments/PageCost/run.py --verify "$OUT/page-cost"
+~~~
+
+[八组分页实验](experiments/PageCost/README.md)共 16 轮，每轮八个进程，合计 4,096 条原始记录和 128 条汇总。保留构建清单、配置、进程、原始记录和汇总。核对每步新旧快照的命中数、总和、代次、页分离数和刷新时复制的列数。标准组按原值恢复和原样写回时都应分离 0 页，关闭同值检查时都应分离 32 页。改成新值时两者都应分离 32 页。整页清空再重建时检查新旧实体句柄相互隔离。
+
+同轮逐项对比 `standard` 和 `noequal`、`nogap`、`neither`，区别页首缺行与页内单孔。另对比 `nocow`、`novector`、`nohistory` 和 `smallpage`。分开报告首次循环与后三循环的写入、刷新、两者合计、调用线程分配量、进程 CPU 和峰值 RSS。每个进程先对后三次取中位数，再报告跨轮中位数与配对胜平负。该实验有预读，十方动态更新没有预读，两套计时分别分析。Linux 的性能方向可以与 Windows 不同。
+
 ## 交付物
 
 - 返回提交号、工作树状态、脱敏后的环境表和 `status.json`。每项注明通过、失败、环境受阻或未执行。检查记录中的跳过项与缺项，失败项附首条相关错误和复现命令。
