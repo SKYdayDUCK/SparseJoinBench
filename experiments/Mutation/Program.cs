@@ -13,18 +13,19 @@ bool scheduling = trace && args[8] == "schedule" && profile == "genpages" &&
     ((args[4] is "4" or "6" or "8" or "16" && args[5] == "timed") ||
      (args[4] == "16" && args[5] is "park" or "adaptive" or "short" or "split"));
 bool four = args.Length > 0 && args[0] == "four";
+bool preparedGap = four && args.Length >= 2 && args[1] == "preparedgap";
 bool autoWait = four && args.Length >= 2 && args[1] is
     "auto4" or "auto5" or "fixed4" or "fixed5" or "sleep4" or "sleep5" or "adapt4" or "adapt5";
 bool standard = false;
 if (four)
 {
     if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "trace") ||
-        !autoWait && args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
+        !autoWait && !preparedGap && args[1] is not ("default" or "serial" or "safe4" or "single4" or "single1" or "single3" or "single5" or "single8" or
             "short4" or "short5" or "adaptive4" or "adaptive5" or "park4" or "park5"))
-        throw new ArgumentException("用法：Mutation four <default|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5|auto4|auto5|fixed4|fixed5|sleep4|sleep5|adapt4|adapt5> [trace]");
+        throw new ArgumentException("用法：Mutation four <default|preparedgap|serial|safe4|single4|single1|single3|single5|single8|short4|short5|adaptive4|adaptive5|park4|park5|auto4|auto5|fixed4|fixed5|sleep4|sleep5|adapt4|adapt5> [trace]");
     if (Environment.ProcessorCount != 4)
         throw new InvalidOperationException($"four 要求恰好 4 个可见处理器，实际为 {Environment.ProcessorCount}。");
-    standard = args[1] is "default" or "serial";
+    standard = preparedGap || args[1] is "default" or "serial";
     workerCount = standard ? (args[1] == "serial" ? 1 : 4) : args[1][^1] - '0';
     blockSize = standard ? 1024 : 256;
     profile = standard ? "direct" : "runids";
@@ -83,6 +84,24 @@ using var workers = standard ? null : wait switch
     _ => new SnapshotWorkers(autoWait ? 5 : workerCount, waitMode, wait == "short" ? 32 : 500)
 };
 Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
+if (preparedGap)
+{
+    var warmup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    if (!ThreadPool.QueueUserWorkItem(static completion =>
+    {
+        try
+        {
+            Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, static _ => { });
+            completion.SetResult();
+        }
+        catch (Exception error)
+        {
+            completion.SetException(error);
+        }
+    }, warmup, preferLocal: false))
+        throw new InvalidOperationException("线程池预热未能入队。");
+    preparation = warmup.Task;
+}
 World world;
 Column<int> x, y, z;
 Query query;
@@ -112,13 +131,13 @@ try
         ShareSourcePages = profile is "share" or "vectors" or "remove" || (range && profile != "nocow"),
         ShareGenerationVectors = profile is "vectors" or "remove" || (range && profile != "novector"),
         Lookup = range ? LookupMode.Adaptive : LookupMode.Rank
-    }) : selection.Build();
+    }) : preparedGap ? selection.Build(new QueryOptions { IdStorage = IdStorageMode.SingleGap }) : selection.Build();
     snapshot = query.Refresh();
     built = GetTimestamp();
 }
 finally
 {
-    // 初始刷新失败时也必须先结束 Prepare，才能释放线程组。
+    // 加载或初始刷新失败也要等准备任务结束。
     preparation?.GetAwaiter().GetResult();
 }
 int copied = query.LastRefresh.ColumnsCopied;

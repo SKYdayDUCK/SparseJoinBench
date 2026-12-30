@@ -1,4 +1,4 @@
-"""四个可见 CPU 下，新旧入口分别使用默认求和与串行求和，比较冷启动和后续批次。"""
+"""四个可见 CPU 下比较新旧入口，或用同一入口对照 default 与 preparedgap 的冷启动和后续批次。"""
 
 import argparse
 import csv
@@ -18,22 +18,33 @@ from four_affinity import current_cpus
 from verify_current import unique_dict
 
 
-def protocol(hashes, cpus):
-    verify.check_hashes(hashes, {"before": None, "after": None})
-    if hashes["before"] == hashes["after"]:
-        raise ValueError("新旧入口的 SHA256 必须不同")
+def protocol(hashes, cpus, prepared=False):
     if (not isinstance(cpus, list) or len(cpus) != 4 or any(type(i) is not int or i < 0 for i in cpus)
             or cpus != sorted(set(cpus))):
         raise ValueError("需要四个不同且升序排列的非负 CPU 编号")
-    groups = {f"{entry}_{mode}": {"entry": entry, "args": ["four", profile, "trace"],
-                                 "sha256": hashes[entry]}
-              for mode, profile in (("auto", "default"), ("serial", "serial"))
-              for entry in ("before", "after")}
-    engines = list(groups)
-    order = [[engines[(i + shift) % 4] for i in (0, 1, 3, 2)] for shift in range(4)] * 6
-    return dict(engines=engines, groups=groups, native=True, cpus=cpus, runs=len(order), order=order,
-                entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
-                writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    if prepared:
+        verify.check_hashes(hashes, {"prepared": None})
+        groups = {name: {"entry": "prepared", "args": ["four", profile, "trace"],
+                         "sha256": hashes["prepared"]}
+                  for name, profile in (("before_auto", "default"), ("after_auto", "preparedgap"))}
+        engines = list(groups)
+        order = [engines, engines[::-1]] * 12
+    else:
+        verify.check_hashes(hashes, {"before": None, "after": None})
+        if hashes["before"] == hashes["after"]:
+            raise ValueError("新旧入口的 SHA256 必须不同")
+        groups = {f"{entry}_{mode}": {"entry": entry, "args": ["four", profile, "trace"],
+                                     "sha256": hashes[entry]}
+                  for mode, profile in (("auto", "default"), ("serial", "serial"))
+                  for entry in ("before", "after")}
+        engines = list(groups)
+        order = [[engines[(i + shift) % 4] for i in (0, 1, 3, 2)] for shift in range(4)] * 6
+    config = dict(engines=engines, groups=groups, native=True, cpus=cpus, runs=len(order), order=order,
+                  entities=mutation.N, events=list(mutation.EVENTS), batches=list(mutation.BATCHES),
+                  writes_per_step=32, first_steps=4, measured_cycles=3, pre_read=False, sha256=hashes)
+    if prepared:
+        config["prepared"] = True
+    return config
 
 
 def report(out, config, execute):
@@ -52,7 +63,7 @@ def report(out, config, execute):
             tag, profile, *fields = header.split(",")
             n, cpus, load, build, ready, first, allocated, copied, started = map(int, fields)
             expected = config["groups"][engine]["args"][1]
-            if (tag != "Trace" or profile != expected or n != (4 if expected == "default" else 1)
+            if (tag != "Trace" or profile != expected or n != (1 if expected == "serial" else 4)
                     or cpus != 4 or started != 0 or copied != 3072 or len(lines) != 48
                     or min(load, build, ready, first, allocated) <= 0):
                 raise ValueError(f"{engine} 启动计数或批次数量错误：{header}")
@@ -76,12 +87,13 @@ def report(out, config, execute):
 
 def replay(folder):
     data = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(data["sha256"], data["cpus"])
+    config = protocol(data["sha256"], data["cpus"], data.get("prepared", False))
     if json.dumps(config, sort_keys=True) != json.dumps(data, sort_keys=True):
         raise ValueError("配置、顺序或命令参数与协议不符")
     raw, processes, traces = (verify.table(folder / name) for name in ("raw.csv", "processes.csv", "trace.csv"))
-    if len(raw) != 4609 or len(processes) != 97 or len(traces) != 97:
-        raise ValueError("预期 96 个进程、96 条启动记录和 4608 个批次")
+    count = config["runs"] * len(config["engines"])
+    if len(raw) != count * 48 + 1 or len(processes) != count + 1 or len(traces) != count + 1:
+        raise ValueError(f"预期 {count} 个进程、{count} 条启动记录和 {count * 48} 个批次")
     samples, timings, headers = iter(raw[1:]), iter(processes[1:]), iter(traces[1:])
 
     def execute(_):
@@ -96,7 +108,7 @@ def replay(folder):
         for path in out.glob("*.csv"):
             if verify.table(path) != verify.table(folder / path.name):
                 raise ValueError(f"{path.name} 与离线重算不符")
-    print("核验通过：96 个进程，4608 个批次")
+    print(f"核验通过：{count} 个进程，{count * 48} 个批次")
 
 
 def main():
@@ -104,17 +116,25 @@ def main():
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--before", type=Path)
     parser.add_argument("--after", type=Path)
+    parser.add_argument("--prepared", type=Path, help="使用同一入口对照 four default trace 与 four preparedgap trace")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.verify:
-        if args.before or args.after or args.out:
+        if args.before or args.after or args.prepared or args.out:
             parser.error("离线核验仅需 --verify DIR")
         replay(args.verify)
         return
-    if not args.before or not args.after or not args.out or args.out.exists() or args.out.is_symlink():
-        parser.error("采集需要 --before EXE --after EXE 和尚未存在的 --out DIR")
-    files = {"before": args.before.resolve(), "after": args.after.resolve()}
-    config = protocol(layout.hashes(files), current_cpus())
+    if args.prepared:
+        if args.before or args.after:
+            parser.error("--prepared 不能与 --before 或 --after 同用")
+        files = {"prepared": args.prepared.resolve()}
+    else:
+        if not args.before or not args.after:
+            parser.error("采集需要 --before EXE --after EXE 或 --prepared EXE")
+        files = {"before": args.before.resolve(), "after": args.after.resolve()}
+    if not args.out or args.out.exists() or args.out.is_symlink():
+        parser.error("--out 需要尚未存在的新目录")
+    config = protocol(layout.hashes(files), current_cpus(), args.prepared is not None)
 
     def execute(engine):
         group = config["groups"][engine]

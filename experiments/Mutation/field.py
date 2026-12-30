@@ -25,7 +25,8 @@ from verify_current import unique_dict
 STANDALONE = ("Bevy", "EnTT", "Flecs", "Specs", "EntityX", "Ark", "Goke")
 MANAGED = ("Entitas", "Frent")
 EXTERNAL = (*STANDALONE, *MANAGED, "Ritmo")
-PROFILES = ("range", "overlap", "densex", "genpages", "setcurrent", "rangeids", "runids", "four")
+FOUR_PROFILES = {"four": "Single4", "gaps": "PreparedGap"}
+PROFILES = ("range", "overlap", "densex", "genpages", "setcurrent", "rangeids", "runids", *FOUR_PROFILES)
 TABLES = ("raw.csv", "processes.csv", "summary.csv", "stages.csv", "compare.csv", "all-configs.csv")
 
 
@@ -33,15 +34,15 @@ def protocol(native, runs, hashes, profile=None, driver_affinity=None):
     if type(native) is not bool or type(runs) is not int or runs not in (1, 12):
         raise ValueError("执行方式或轮数错误")
     entry = "Mutation" if native else "Mutation.dll"
-    if profile == "four":
+    if profile in FOUR_PROFILES:
         if not native:
-            raise ValueError("four 配置需要 --native")
+            raise ValueError(f"{profile} 配置需要 --native")
         if (not isinstance(driver_affinity, list) or len(driver_affinity) != 4
                 or any(type(cpu) is not int or cpu < 0 for cpu in driver_affinity)
                 or sorted(set(driver_affinity)) != driver_affinity):
-            raise ValueError("four 配置要求采集进程恰好绑定四个逻辑 CPU，按编号升序记录")
+            raise ValueError(f"{profile} 配置要求采集进程恰好绑定四个逻辑 CPU，按编号升序记录")
         groups = {name: {"entry": entry, "args": ["four", name.lower()]}
-                  for name in ("Default", "Single4")}
+                  for name in ("Default", FOUR_PROFILES[profile])}
     else:
         if profile is not None and profile not in PROFILES:
             raise ValueError("未知的稠密导入配置")
@@ -57,7 +58,7 @@ def protocol(native, runs, hashes, profile=None, driver_affinity=None):
                   measured_cycles=3, sha256=hashes)
     if profile is not None:
         config["profile"] = profile
-    if profile == "four":
+    if profile in FOUR_PROFILES:
         config["driver_affinity"] = driver_affinity
     return config
 
@@ -99,7 +100,7 @@ def report(out, config, execute):
 
 
 def measure(args, out):
-    cpus = four_affinity.current_cpus() if args.profile == "four" else None
+    cpus = four_affinity.current_cpus() if args.profile in FOUR_PROFILES else None
     files = artifacts(args)
     config = protocol(args.native, args.runs, layout.hashes(files), args.profile, cpus)
 
@@ -119,7 +120,7 @@ def measure(args, out):
     report(out, config, execute)
     if artifacts(args) != files or layout.hashes(files) != config["sha256"]:
         raise ValueError("测量前后入口或依赖哈希变化")
-    if args.profile == "four" and four_affinity.current_cpus() != cpus:
+    if args.profile in FOUR_PROFILES and four_affinity.current_cpus() != cpus:
         raise ValueError("测量前后采集进程的 CPU 亲和性变化")
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
@@ -162,7 +163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--native", action="store_true")
-    parser.add_argument("--profile", choices=PROFILES, action="append", help="指定稠密导入配置或四核原生对照 four")
+    parser.add_argument("--profile", choices=PROFILES, action="append", help="指定稠密导入配置或四核原生对照 four、gaps")
     parser.add_argument("--node", default="node")
     parser.add_argument("--runs", type=int, choices=(1, 12), default=12)
     paths = ["dll", "out", *(name.lower() for name in EXTERNAL)]
@@ -176,8 +177,8 @@ def main():
         if len(args.profile) != 1:
             parser.error("--profile 只能指定一次")
         args.profile = args.profile[0]
-        if args.profile == "four" and not args.native:
-            parser.error("four 配置需要 --native")
+        if args.profile in FOUR_PROFILES and not args.native:
+            parser.error(f"{args.profile} 配置需要 --native")
     for name in paths:
         if not getattr(args, name):
             parser.error(f"采集缺少 --{name}")
