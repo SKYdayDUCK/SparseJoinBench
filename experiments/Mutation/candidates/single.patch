@@ -1,0 +1,12 @@
+diff --git a/src/SparseJoin/Query.cs b/src/SparseJoin/Query.cs
+--- a/src/SparseJoin/Query.cs
++++ b/src/SparseJoin/Query.cs
+@@ -52,7 +52,7 @@ public sealed record QueryOptions
+     /// 默认隐式保存连续 ID。隐式布局用起点、行数和可选缺口表示，优先于 Lookup，直接按偏移查找。
+     /// 首次读取隐式区间的 Block.Ids 时才会分配并保留 ID 数组。
+     /// </summary>
+-    public IdStorageMode IdStorage { get; init; } = IdStorageMode.Contiguous;
++    public IdStorageMode IdStorage { get; init; } = IdStorageMode.SingleGap;
+     /// <summary>增量刷新时，若块内 ID 和代际未变，则允许沿用未修改的投影列。</summary>
+     public bool ShareColumns { get; init; } = true;
+     /// <summary>允许在任意刷新中直接使用与投影行匹配的不可变源列页。默认关闭，独立于 ShareColumns。</summary>

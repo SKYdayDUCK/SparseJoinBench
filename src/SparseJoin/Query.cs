@@ -62,7 +62,10 @@ public sealed record QueryOptions
     /// 则发布新版本并沿用全部块。默认关闭。
     /// </summary>
     public bool ReuseUnchangedPages { get; init; }
-    /// <summary>默认允许完整命中的满块复用本查询首个满块的只读代次数组，仅在代次逐项相同时复用。可显式设为 false 关闭。</summary>
+    /// <summary>
+    /// 默认允许满块复用本查询首个满块的只读代次数组。选择 SingleGap 时，另允许仅缺一个内部编号的
+    /// 标准大小块复用首个此类块的代次数组。两类均要求命中行的代次逐项相等。可设为 false 关闭。
+    /// </summary>
     public bool ShareGenerationVectors { get; init; } = true;
     /// <summary>
     /// 仅在启用 ShareColumns 的增量刷新中，为每块额外保留最近一种不同的 ID 和代际布局及其投影值。
@@ -92,6 +95,7 @@ public sealed class Query
     private readonly Change[] changes;
     private readonly (Block? Block, long Version)[]? history;
     private uint[]? fullGenerations;
+    private uint[]? singleGapGenerations;
     private Snapshot? current;
     private long lastCheckedVersion;
     private RefreshStats lastRefresh;
@@ -322,8 +326,14 @@ public sealed class Query
                 for (int i = gap; i < count; i++) ids[i] = start + i + 1;
             }
             bool full = options.ShareGenerationVectors && count == world.BlockSize;
+            bool singleGap = options.ShareGenerationVectors && options.IdStorage == IdStorageMode.SingleGap &&
+                implicitIds && gap < count && count == world.BlockSize - 1;
             if (full && fullGenerations != null && source.SequenceEqual(fullGenerations))
                 generations = fullGenerations;
+            else if (singleGap && singleGapGenerations != null &&
+                source[..gap].SequenceEqual(singleGapGenerations.AsSpan(0, gap)) &&
+                source[(gap + 1)..].SequenceEqual(singleGapGenerations.AsSpan(gap)))
+                generations = singleGapGenerations;
             else
             {
                 // 旧快照可能仍持有参照数组。代次有变化时只写入新数组。
@@ -332,6 +342,7 @@ public sealed class Query
                 if (gap < count)
                     source[(gap + 1)..].CopyTo(generations.AsSpan(gap));
                 if (full) fullGenerations ??= generations;
+                if (singleGap) singleGapGenerations ??= generations;
             }
         }
         else

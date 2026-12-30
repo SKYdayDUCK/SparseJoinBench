@@ -1,9 +1,9 @@
 using SparseJoin;
 using static System.Diagnostics.Stopwatch;
 
-if (args.Length != 3 || args[0] is not ("single" or "contiguous") ||
+if (args.Length != 3 || args[0] is not ("single" or "unshared" or "contiguous") ||
     args[1] is not ("4096" or "1048576") || args[2] is not ("full" or "center" or "vary" or "two"))
-    throw new ArgumentException("GapLayout <single|contiguous> <4096|1048576> <full|center|vary|two>");
+    throw new ArgumentException("GapLayout <single|unshared|contiguous> <4096|1048576> <full|center|vary|two>");
 int cpus = Environment.ProcessorCount;
 if (cpus != 4) throw new InvalidOperationException($"需要 4 个可见逻辑处理器，当前为 {cpus}。");
 string mode = args[0], shape = args[2];
@@ -51,10 +51,13 @@ string Run(int size)
         }
     }
 
-    var query = world.Select(x, y, z).Build(new QueryOptions
+    var options = mode switch
     {
-        IdStorage = mode == "single" ? IdStorageMode.SingleGap : IdStorageMode.Contiguous
-    });
+        "unshared" => new QueryOptions { IdStorage = IdStorageMode.SingleGap, ShareGenerationVectors = false },
+        "single" => new QueryOptions { IdStorage = IdStorageMode.SingleGap },
+        _ => new QueryOptions { IdStorage = IdStorageMode.Contiguous }
+    };
+    var query = world.Select(x, y, z).Build(options);
     long before = GC.GetAllocatedBytesForCurrentThread();
     long start = GetTimestamp();
     var snapshot = query.Refresh();
@@ -85,7 +88,7 @@ string Run(int size)
 
     if (snapshot.Count != expectedHits || checksum10 != expectedChecksum * 10 || idSum != expectedIds || lookupSum != expectedLookup * 32)
         throw new InvalidOperationException("命中数、扫描、点查或 ID 和不符。");
-    if ((shape == "full" || (mode == "single" && shape != "two")) && idsBytes < 4L * expectedHits)
+    if ((shape == "full" || (mode != "contiguous" && shape != "two")) && idsBytes < 4L * expectedHits)
         throw new InvalidOperationException("首次读取 Ids 的分配小于隐式编号载荷。");
     return FormattableString.Invariant($"{mode},{size},{shape},{cpus},{Ns(refreshTicks)},{refreshBytes},{Ns(readTicks)},{Ns(idsTicks)},{idsBytes},{snapshot.Count},{checksum10},{idSum},{Ns(lookupTicks)},{lookupSum}");
 }

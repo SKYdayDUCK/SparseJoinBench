@@ -1,0 +1,37 @@
+diff --git a/experiments/Mutation/Program.cs b/experiments/Mutation/Program.cs
+--- a/experiments/Mutation/Program.cs
++++ b/experiments/Mutation/Program.cs
+@@ -83,6 +83,24 @@ using var workers = standard ? null : wait switch
+     _ => new SnapshotWorkers(autoWait ? 5 : workerCount, waitMode, wait == "short" ? 32 : 500)
+ };
+ Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
++if (four && trace && args[1] == "default")
++{
++    var warmup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++    if (!ThreadPool.QueueUserWorkItem(static completion =>
++    {
++        try
++        {
++            Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, static _ => { });
++            completion.SetResult();
++        }
++        catch (Exception error)
++        {
++            completion.SetException(error);
++        }
++    }, warmup, preferLocal: false))
++        throw new InvalidOperationException("线程池预热未能入队。");
++    preparation = warmup.Task;
++}
+ World world;
+ Column<int> x, y, z;
+ Query query;
+@@ -118,7 +136,7 @@ try
+ }
+ finally
+ {
+-    // 初始刷新失败时也必须先结束 Prepare，才能释放线程组。
++    // 加载或初始刷新失败也要等准备任务结束。
+     preparation?.GetAwaiter().GetResult();
+ }
+ int copied = query.LastRefresh.ColumnsCopied;

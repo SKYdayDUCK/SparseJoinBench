@@ -1,0 +1,43 @@
+diff --git a/experiments/Mutation/Program.cs b/experiments/Mutation/Program.cs
+--- a/experiments/Mutation/Program.cs
++++ b/experiments/Mutation/Program.cs
+@@ -1,4 +1,5 @@
+ using System.Globalization;
++using System.Runtime.ExceptionServices;
+ using SparseJoin;
+ using static System.Diagnostics.Stopwatch;
+
+@@ -83,6 +84,23 @@ using var workers = standard ? null : wait switch
+     _ => new SnapshotWorkers(autoWait ? 5 : workerCount, waitMode, wait == "short" ? 32 : 500)
+ };
+ Task? preparation = overlap ? Task.Run(() => workers!.Prepare(workerCount)) : null;
++Thread? warmup = null;
++ExceptionDispatchInfo? warmupError = null;
++if (four && trace && args[1] == "default")
++{
++    warmup = new Thread(() =>
++    {
++        try
++        {
++            Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, static _ => { });
++        }
++        catch (Exception error)
++        {
++            warmupError = ExceptionDispatchInfo.Capture(error);
++        }
++    }) { IsBackground = true };
++    warmup.Start();
++}
+ World world;
+ Column<int> x, y, z;
+ Query query;
+@@ -120,7 +138,9 @@ finally
+ {
+     // 初始刷新失败时也必须先结束 Prepare，才能释放线程组。
+     preparation?.GetAwaiter().GetResult();
++    warmup?.Join();
+ }
++warmupError?.Throw();
+ int copied = query.LastRefresh.ColumnsCopied;
+ Func<Block, long> compute = block => Int32Wide.Checksum(block, x, y, z);
+ var delta = engine == "Delta" ? new IncrementalSum(compute) : null;

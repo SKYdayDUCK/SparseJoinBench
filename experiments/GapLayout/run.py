@@ -1,9 +1,10 @@
-"""四个逻辑 CPU 下比较单缺口与连续区间布局。配对差为 single 减 contiguous，负值计胜。"""
+"""四个逻辑 CPU 下比较单缺口、代次复用和连续区间布局。配对差为候选减参照，负值计胜。"""
 
 import argparse
 import csv
 from functools import cache
 import hashlib
+from itertools import combinations, permutations
 import json
 from pathlib import Path
 import re
@@ -20,29 +21,40 @@ from four_affinity import current_cpus
 from verify_current import unique_dict
 
 
-MODES = ("single", "contiguous")
+MODES = ("contiguous", "unshared", "single")
 SCENARIOS = [(n, shape) for n in (4096, 1048576) for shape in ("full", "center", "vary", "two")]
 METRICS = "refresh_ns refresh_bytes read10_ns ids_ns ids_bytes".split()
 RAW = ["run", "order", "mode", "size", "shape", "cpus", *METRICS, "hits", "checksum10", "id_sum", "lookup_ns", "lookup_sum"]
 SUMMARY = "size shape metric single_median contiguous_median paired_delta_median wins ties losses".split()
+PAIRS = ("size shape metric reference candidate reference_median candidate_median "
+         "paired_delta_median wins ties losses").split()
 
 
-def protocol(digest, cpus):
+def protocol(digest, cpus, legacy=False):
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("入口 SHA-256 格式错误")
     if (not isinstance(cpus, list) or len(cpus) != 4 or any(type(c) is not int or c < 0 for c in cpus)
             or sorted(set(cpus)) != cpus):
         raise ValueError("需要按升序绑定四个不同的逻辑 CPU，请用 Mutation/four_affinity.py 启动采集")
     order = []
+    sequences = list(permutations(("single", "contiguous") if legacy else MODES))
     for i in range(12):
         offset = i % len(SCENARIOS)
-        modes = MODES if i % 2 == 0 else MODES[::-1]
+        modes = sequences[i % len(sequences)]
         order.append([[mode, n, shape] for n, shape in SCENARIOS[offset:] + SCENARIOS[:offset] for mode in modes])
     config = dict(sha256=digest, cpus=cpus, runs=len(order), order=order, block_size=1024,
-                  divisors=[251, 241, 239], serial_reads=10, ids_passes=1, reference="contiguous",
+                  divisors=[251, 241, 239], serial_reads=10, ids_passes=1,
                   warmup_size=1024, lookup_passes=32, lookup_column="Y", lookup_offsets=[0, "gap", 513, 1023],
                   gap=dict(full=512, center=512, vary="1 + (block * 37) % 1022", two=255),
                   removed_z=dict(full=[], center=[512], vary=["gap"], two=[255, 768]))
+    if legacy:
+        config["reference"] = "contiguous"
+    else:
+        config["groups"] = {
+            mode: dict(id_storage="Contiguous" if mode == "contiguous" else "SingleGap",
+                       share_generation_vectors=mode != "unshared") for mode in MODES
+        }
+        config["unshared_includes_full"] = True
     canonical = json.dumps(config, sort_keys=True, separators=(",", ":")).encode("utf-8")
     config["protocol_sha256"] = hashlib.sha256(canonical).hexdigest()
     return config
@@ -80,20 +92,25 @@ def compute(config, execute):
             expected = [mode, size, shape, 4, *metrics, hits, checksum, id_sum, lookup_ns, lookup]
             if min(*metrics, lookup_ns) < 0 or row != list(map(str, expected)):
                 raise ValueError(f"{run}/{order}/{mode}/{size}/{shape} 顺序、CPU、计量或校验和错误：{row}")
-            implicit = shape == "full" or (mode == "single" and shape in ("center", "vary"))
+            implicit = shape == "full" or (mode != "contiguous" and shape in ("center", "vary"))
             if implicit and metrics[4] < hits * 4:
                 raise ValueError(f"{run}/{order}/{mode}/{size}/{shape} 首次读取 Ids 分配不足，至少应有 {hits * 4} 字节")
             raw.append([run, order, *expected])
             samples[run, mode, size, shape] = [*metrics, lookup_ns, metrics[1] + metrics[4]]
 
-    summary = [SUMMARY]
+    legacy = "groups" not in config
+    summary = [SUMMARY if legacy else PAIRS]
+    modes = ("contiguous", "single") if legacy else MODES
     for size, shape in SCENARIOS:
         for index, metric in enumerate([*METRICS, "lookup_ns", "total_bytes"]):
-            single, contiguous = [[samples[r, mode, size, shape][index] for r in range(1, config["runs"] + 1)]
-                               for mode in MODES]
-            delta = [a - b for a, b in zip(single, contiguous)]
-            summary.append([size, shape, metric, median(single), median(contiguous), median(delta),
-                            sum(d < 0 for d in delta), delta.count(0), sum(d > 0 for d in delta)])
+            values = {mode: [samples[r, mode, size, shape][index] for r in range(1, config["runs"] + 1)]
+                      for mode in modes}
+            for base, candidate in combinations(modes, 2):
+                a, b = values[base], values[candidate]
+                delta = [y - x for x, y in zip(a, b)]
+                columns = [median(b), median(a)] if legacy else [base, candidate, median(a), median(b)]
+                summary.append([size, shape, metric, *columns, median(delta),
+                                sum(d < 0 for d in delta), delta.count(0), sum(d > 0 for d in delta)])
     return {"raw.csv": raw, "summary.csv": summary}
 
 
@@ -120,7 +137,7 @@ def measure(exe, out):
 
 def verify(folder):
     recorded = json.loads((folder / "config.json").read_text("utf-8-sig"), object_pairs_hook=unique_dict)
-    config = protocol(recorded["sha256"], recorded["cpus"])
+    config = protocol(recorded["sha256"], recorded["cpus"], legacy="groups" not in recorded)
     if json.dumps(config, sort_keys=True) != json.dumps(recorded, sort_keys=True):
         raise ValueError("配置、参数、协议摘要或轮序错误")
     tables = {}

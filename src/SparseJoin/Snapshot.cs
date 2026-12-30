@@ -45,10 +45,11 @@ internal sealed class RowIndex
     // 显式布局以块首编号定位位图，隐式布局以命中区间的首编号定位行。
     internal int Start { get; }
     internal int Count => Generations.Length;
-    internal bool IsImplicit { get; }
-    // 仅隐式单缺口布局的 Gap 小于 Count，等于缺口前的行数。
-    internal int Gap { get; }
-    private readonly bool contiguous;
+    private const int Explicit = -1, ExplicitContiguous = -2;
+    // 负值标记显式布局，非负值为隐式缺口前的行数，连续时等于 Count。惰性展开 ids 不改变布局。
+    private readonly int layout;
+    internal bool IsImplicit => layout >= 0;
+    internal int Gap => IsImplicit ? layout : Count;
     private readonly ulong[] bitmap = [];
     private readonly int[] index = [];
 
@@ -56,15 +57,14 @@ internal sealed class RowIndex
     {
         Start = start;
         this.ids = ids;
-        IsImplicit = ids is null;
         Generations = generations;
-        Gap = IsImplicit ? gap : Count;
+        layout = ids is null ? gap : Explicit;
         if (ids is null || ids.Length == 0) return;
         if (lookup == LookupMode.Adaptive)
         {
             if (ids[^1] - ids[0] == ids.Length - 1)
             {
-                contiguous = true;
+                layout = ExplicitContiguous;
                 return;
             }
             long rankBytes = words.LongLength * (sizeof(ulong) + sizeof(int));
@@ -105,7 +105,8 @@ internal sealed class RowIndex
             {
                 if (ids != null) return ids;
                 var expanded = new int[Count];
-                for (int i = 0; i < expanded.Length; i++) expanded[i] = IdAt(i);
+                for (int i = 0; i < Gap; i++) expanded[i] = Start + i;
+                for (int i = Gap; i < expanded.Length; i++) expanded[i] = Start + i + 1;
                 Volatile.Write(ref ids, expanded);
                 return expanded;
             }
@@ -170,7 +171,7 @@ internal sealed class RowIndex
         }
         if (index.Length == 0)
         {
-            if (!contiguous) return Array.BinarySearch(ids!, id);
+            if (layout != ExplicitContiguous) return Array.BinarySearch(ids!, id);
             int row = id - ids![0];
             return (uint)row < (uint)Count ? row : -1;
         }

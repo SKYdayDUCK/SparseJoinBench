@@ -1,0 +1,79 @@
+diff --git a/src/SparseJoin/Execution.cs b/src/SparseJoin/Execution.cs
+--- a/src/SparseJoin/Execution.cs
++++ b/src/SparseJoin/Execution.cs
+@@ -33,7 +33,7 @@ public sealed partial class Snapshot
+         if (mode == ExecutionMode.Auto) workers = Math.Min(workers, Count / minRowsPerWorker);
+         return mode == ExecutionMode.Serial || workers < 2
+             ? SumRange(compute, 0, blocks.Length)
+-            : SumParallel(compute, workers);
++            : SumParallel(compute, workers, mode);
+     }
+
+     private long SumRange(Func<Block, long> compute, int begin, int end)
+@@ -44,15 +44,63 @@ public sealed partial class Snapshot
+     }
+
+     // 将并行闭包留在独立方法内，串行路径不分配分区数组或闭包。
+-    private long SumParallel(Func<Block, long> compute, int workers)
++    private long SumParallel(Func<Block, long> compute, int workers, ExecutionMode mode)
+     {
+         var partials = new long[workers];
+-        Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, i =>
++        void ComputePartition(int i)
+         {
+             int begin = (int)((long)i * blocks.Length / workers);
+             int end = (int)((long)(i + 1) * blocks.Length / workers);
+             partials[i] = SumRange(compute, begin, end);
+-        });
++        }
++
++        if (mode == ExecutionMode.Auto && workers <= 8 && !Thread.CurrentThread.IsThreadPoolThread
++            && TaskScheduler.Current == TaskScheduler.Default)
++        {
++            var tasks = new Task[workers - 1];
++            int submitted = 0;
++            List<Exception>? errors = null;
++            try
++            {
++                for (; submitted < tasks.Length; submitted++)
++                {
++                    int partition = submitted;
++                    tasks[partition] = Task.Run(() => ComputePartition(partition));
++                }
++                // 与后台分区一样，隔离回调对调用方 AsyncLocal 的修改。
++                var context = ExecutionContext.Capture();
++                if (context is null) ComputePartition(workers - 1);
++                else ExecutionContext.Run(context, _ => ComputePartition(workers - 1), null);
++            }
++            catch (Exception error)
++            {
++                errors = [error];
++            }
++
++            // 等待被中断时继续收尾，所有已提交的回调结束后才能向调用方报告异常。
++            for (int i = 0; i < submitted;)
++            {
++                try
++                {
++                    tasks[i].Wait();
++                }
++                catch (ThreadInterruptedException error)
++                {
++                    (errors ??= []).Add(error);
++                    continue;
++                }
++                catch (AggregateException error)
++                {
++                    (errors ??= []).AddRange(error.InnerExceptions);
++                }
++                i++;
++            }
++            if (errors is not null) throw new AggregateException(errors);
++        }
++        else
++        {
++            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, ComputePartition);
++        }
+         long sum = 0;
+         foreach (long partial in partials) sum = unchecked(sum + partial);
+         return sum;

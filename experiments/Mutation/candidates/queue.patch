@@ -1,0 +1,84 @@
+diff --git a/src/SparseJoin/Execution.cs b/src/SparseJoin/Execution.cs
+--- a/src/SparseJoin/Execution.cs
++++ b/src/SparseJoin/Execution.cs
+@@ -31,9 +31,11 @@ public sealed partial class Snapshot
+         int workers = maxWorkers == 0 ? Math.Min(8, Environment.ProcessorCount) : maxWorkers;
+         workers = Math.Min(workers, blocks.Length);
+         if (mode == ExecutionMode.Auto) workers = Math.Min(workers, Count / minRowsPerWorker);
+-        return mode == ExecutionMode.Serial || workers < 2
+-            ? SumRange(compute, 0, blocks.Length)
+-            : SumParallel(compute, workers);
++        if (mode == ExecutionMode.Serial || workers < 2) return SumRange(compute, 0, blocks.Length);
++        if (mode == ExecutionMode.Auto && workers <= 8 && !Thread.CurrentThread.IsThreadPoolThread &&
++            TaskScheduler.Current == TaskScheduler.Default)
++            return SumQueued(compute, workers);
++        return SumParallel(compute, workers);
+     }
+
+     private long SumRange(Func<Block, long> compute, int begin, int end)
+@@ -43,6 +45,65 @@ public sealed partial class Snapshot
+         return sum;
+     }
+
++    private long SumQueued(Func<Block, long> compute, int workers)
++    {
++        var results = new (long Sum, Exception? Error)[workers];
++        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++        int remaining = workers;
++        void Compute(int index)
++        {
++            try
++            {
++                int begin = (int)((long)index * blocks.Length / workers);
++                int end = (int)((long)(index + 1) * blocks.Length / workers);
++                results[index].Sum = SumRange(compute, begin, end);
++            }
++            catch (Exception error) { results[index].Error = error; }
++            finally
++            {
++                if (Interlocked.Decrement(ref remaining) == 0) done.SetResult();
++            }
++        }
++
++        // 队列项只持有认领表。提交者接手后，迟到的回调既不重复计算，也不再持有快照和计算委托。
++        static void Claim((Action<int>?[] Slots, int Index) item) =>
++            Interlocked.Exchange(ref item.Slots[item.Index], null)?.Invoke(item.Index);
++
++        var slots = new Action<int>?[workers - 1];
++        Array.Fill<Action<int>?>(slots, Compute);
++        List<Exception>? errors = null;
++        try
++        {
++            // 池饥饿时限制连续提交留下的空回调。队列长度是瞬时值，并发提交者可能同时入队。
++            if (ThreadPool.PendingWorkItemCount < 8)
++                for (int i = 0; i < slots.Length; i++)
++                    if (!ThreadPool.QueueUserWorkItem(Claim, (slots, i), preferLocal: false)) break;
++        }
++        catch (Exception error) { (errors ??= []).Add(error); }
++
++        void Assist(object? _)
++        {
++            Compute(workers - 1);
++            for (int i = 0; i < slots.Length; i++) Claim((slots, i));
++        }
++        // 提交者也执行用户回调，退出后恢复其原有的异步局部值。
++        if (ExecutionContext.Capture() is { } context) ExecutionContext.Run(context, Assist, null);
++        else Assist(null);
++        while (!done.Task.IsCompleted)
++        {
++            try { done.Task.GetAwaiter().GetResult(); }
++            catch (ThreadInterruptedException error) { (errors ??= []).Add(error); }
++        }
++        long sum = 0;
++        foreach (var result in results)
++        {
++            sum = unchecked(sum + result.Sum);
++            if (result.Error != null) (errors ??= []).Add(result.Error);
++        }
++        if (errors != null) throw new AggregateException(errors);
++        return sum;
++    }
++
+     // 将并行闭包留在独立方法内，串行路径不分配分区数组或闭包。
+     private long SumParallel(Func<Block, long> compute, int workers)
+     {

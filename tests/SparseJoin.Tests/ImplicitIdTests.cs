@@ -14,6 +14,7 @@ internal static class ImplicitIdTests
             SingleGaps(lookup, 192, 69, [63, 64, 191, 15, 64]);
         }
         Ranges(LookupMode.Dense, IdStorageMode.SingleGap, 192, 177, [(61, 69)]);
+        GapGenerations();
         GapHistory();
         ShiftedRanges();
         LayoutChanges();
@@ -118,6 +119,51 @@ internal static class ImplicitIdTests
         }
     }
 
+    private static void GapGenerations()
+    {
+        var world = World.CreateDense(3 * 64 + 35, 64, pageGenerations: true);
+        var values = world.ImportDense<int>("值", new int[world.Capacity]);
+        Entity Replace(int id)
+        {
+            world.Destroy(world.GetEntity(id));
+            var current = world.Create(id);
+            world.Set(current, values, id);
+            return current;
+        }
+
+        // 缺口分别在偏移 31、32、31，压紧后各块仅第 31 行为第二代。
+        foreach (int id in new[] { 31, 64 + 32, 128 + 31, 192 + 2 })
+            world.Remove(world.GetEntity(id), values);
+        Replace(32);
+        var left = Replace(64 + 31);
+        var right = Replace(128 + 32);
+        var tail = Replace(192 + 34);
+        var selection = world.Select(values);
+        var options = new QueryOptions
+        {
+            IdStorage = IdStorageMode.SingleGap, ShareGenerationVectors = true, Refresh = RefreshMode.Incremental
+        };
+        var query = selection.Build(options);
+        var held = query.Refresh();
+        var shared = held.GetBlock(0).Generations;
+        Check(shared.Length == 63 && shared[31] == 2);
+        Check(shared.Overlaps(held.GetBlock(1).Generations) && shared.Overlaps(held.GetBlock(2).Generations));
+        Check(held.GetBlock(3).Count == 34 && held.GetBlock(3).GetEntity(33) == tail);
+        Check(!shared.Overlaps(held.GetBlock(3).Generations));
+        var separate = selection.Build(options with { ShareGenerationVectors = false }).Refresh();
+        Check(!separate.GetBlock(0).Generations.Overlaps(separate.GetBlock(1).Generations));
+        Check(separate.GetBlock(1).Generations.SequenceEqual(shared));
+
+        var nextLeft = Replace(left.Id);
+        var nextRight = Replace(right.Id);
+        var latest = query.Refresh();
+        Check(!shared.Overlaps(latest.GetBlock(1).Generations) && !shared.Overlaps(latest.GetBlock(2).Generations));
+        Check(latest.GetBlock(1).GetEntity(31) == nextLeft && latest.GetBlock(2).GetEntity(31) == nextRight);
+        Check(!latest.TryGet(left, values, out _) && !latest.TryGet(right, values, out _));
+        Check(held.GetBlock(1).GetEntity(31) == left && held.GetBlock(2).GetEntity(31) == right);
+        Check(!held.TryGet(nextLeft, values, out _) && !held.TryGet(nextRight, values, out _));
+    }
+
     private static void GapHistory()
     {
         var world = World.CreateDense(192, 192, pageGenerations: true);
@@ -168,7 +214,13 @@ internal static class ImplicitIdTests
         var values = world.ImportDense<int>("值", Enumerable.Range(0, 256).ToArray());
         var filter = world.Register<int>("筛选");
         for (int id = 126; id < 195; id++) world.Set(world.GetEntity(id), filter, 1);
-        var query = world.Select(values, filter).Project(values).Build(new()
+        var selection = world.Select(values, filter).Project(values);
+        var direct = selection.Build(new() { IdStorage = IdStorageMode.Explicit, Lookup = LookupMode.Adaptive }).Refresh();
+        Check(direct.IndexBytes == 0);
+        Check(direct.TryGet(world.GetEntity(126), values, out int endpoint) && endpoint == 126);
+        Check(direct.TryGet(world.GetEntity(194), values, out endpoint) && endpoint == 194);
+        Check(!direct.TryGet(world.GetEntity(125), values, out _) && !direct.TryGet(world.GetEntity(195), values, out _));
+        var query = selection.Build(new()
         {
             IdStorage = IdStorageMode.Contiguous, Lookup = LookupMode.Dense,
             Refresh = RefreshMode.Incremental, ReusePreviousLayout = true, ShareGenerationVectors = true
